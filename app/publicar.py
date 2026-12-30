@@ -33,6 +33,7 @@ REVISION = DATOS / "revision.json"   # nombres que encontró la IA y, por hash d
 WEB = RAIZ / "web"
 RAMA = "gh-pages"
 ITERACIONES = 600_000
+REVISIONES = 2  # la IA no siempre marca lo mismo: cuenta lo que señale cualquiera
 
 
 class ErrorPublicar(RuntimeError):
@@ -191,8 +192,12 @@ def _revisar(tareas: list[dict], relato: dict | None, plan: str, con_ia: bool) -
     huella = {i: hashlib.sha1(s.encode()).hexdigest()[:16] for i, s in textos.items()}
     nuevos = {i: s for i, s in textos.items() if huella[i] not in e["revisados"]}
     if nuevos and con_ia:
+        nombres, sensibles = [], set()
         try:
-            nombres, sensibles = revisar_privacidad(cargar_config(), nuevos)
+            for _ in range(REVISIONES):
+                n, s = revisar_privacidad(cargar_config(), nuevos)
+                nombres += n
+                sensibles |= s
         except ErrorIA as err:
             raise ErrorPublicar(f"No se publicó: no se pudo revisar la privacidad de los textos. {err}")
         e = {"nombres": sorted({*e["nombres"], *(n.strip() for n in nombres if n.strip())}),
