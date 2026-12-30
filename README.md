@@ -1,1 +1,44 @@
-# dashboard-tareas
+# Dashboard de pendientes
+
+Lee tu Outlook clásico (correo, enviados, calendario) y Teams web en tu propio computador, detecta con IA lo que tienes pendiente, lo que esperas de otros y las decisiones importantes, y lo muestra como una lista del día. Cada tarea se despliega con su checklist de pasos, los enlaces a los mensajes de origen y los archivos mencionados.
+
+Los datos (`datos/`, `exportes/`) quedan solo en el computador y nunca se suben al repositorio.
+
+## Requisitos
+
+- Windows con **Outlook clásico** y **Google Chrome**.
+- **Python 3.11+** (`py` en el PATH).
+- **omp** instalado y con sesión iniciada en Anthropic (los modelos se fijan en `config.toml`).
+
+## Instalar en un computador
+
+```powershell
+git clone https://github.com/ddai-iplacex/dashboard-tareas.git "$env:LOCALAPPDATA\DashboardPendientes"
+cd "$env:LOCALAPPDATA\DashboardPendientes"
+.\instalar.bat
+.\iniciar_sesion_teams.bat
+```
+
+`instalar.bat` crea el entorno de Python, instala dependencias, revisa los requisitos, te pide crear la contraseña del dashboard y deja dos accesos directos en el Escritorio: **Mis pendientes** y **Mis pendientes - reconectar Teams**.
+
+## Uso
+
+Abre **Mis pendientes** y presiona **Actualizar**. La primera carga revisa 30 días (unos 20 minutos); las siguientes, segundos. Ajustes en `config.toml` (proyectos, días de historial, exclusiones, modelo de IA).
+
+### Contraseña
+
+El dashboard la pide al abrirlo y otra vez cuando cierras el navegador o la app. Cada computador tiene la suya: se guarda cifrada en `datos/`, nunca en el repositorio. Para cambiarla, o si la olvidaste, ejecuta `cambiar_clave.bat`. Evita que otra persona abra el dashboard en tu equipo; no cifra los archivos de `datos/`, que dependen de tu sesión de Windows.
+
+### Checklist
+
+- Marca, edita, agrega o quita pasos: tus cambios mandan y ninguna actualización los borra.
+- Si un mensaje muestra que un paso ya se hizo, aparece como **Parece hecho** con el enlace. Tú confirmas.
+- Al marcar el último paso, la app ofrece cerrar la tarea. Las consideraciones tienen una sola casilla: **Revisada**.
+
+## Actualizar el código
+
+```powershell
+cd "$env:LOCALAPPDATA\DashboardPendientes"
+git pull
+.\instalar.bat
+```

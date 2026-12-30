@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="es-CL">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Pendientes · Iplacex</title>
+<link rel="icon" href="/web/img/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/web/fonts/montserrat-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/web/app.css">
+</head>
+<body>
+<header class="barra">
+  <a class="marca" href="#hoy" aria-label="Pendientes, ir a Hoy">
+    <picture><source srcset="/web/img/logo-blanco.png" media="(prefers-color-scheme: dark)"><img src="/web/img/logo-color.png" width="150" height="42" alt="Iplacex"></picture>
+    <span>Pendientes</span>
+  </a>
+  <p class="estado-sync" id="estado-sync" aria-live="polite"></p>
+  <div class="avisos" id="avisos"></div>
+  <label class="buscar">
+    <span class="sr">Buscar</span>
+    <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+    <input id="buscar" type="search" placeholder="Buscar" autocomplete="off">
+    <kbd>/</kbd>
+  </label>
+  <button class="btn btn-azul" id="actualizar" type="button">Actualizar</button>
+  <div class="progreso" id="progreso" hidden></div>
+</header>
+
+<div class="cuerpo">
+  <nav class="riel" aria-label="Vistas">
+    <ul id="vistas"></ul>
+    <h2 class="rotulo">Proyectos</h2>
+    <ul id="proyectos-nav"></ul>
+    <p class="atajos" aria-label="Atajos de teclado"><span><kbd>j</kbd> <kbd>k</kbd></span><span>moverse</span><kbd>Enter</kbd><span>desplegar</span><kbd>Espacio</kbd><span>marcar un paso</span><kbd>/</kbd><span>buscar</span><kbd>Esc</kbd><span>cerrar</span></p>
+  </nav>
+
+  <main class="principal" id="principal" tabindex="-1"></main>
+
+  <aside class="lateral" id="lateral" aria-label="Respuestas y proyectos"></aside>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="/web/app.js" type="module"></script>
+</body>
+</html>

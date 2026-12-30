@@ -1,0 +1,34 @@
+# Configuración del Dashboard de Pendientes.
+# Fuentes: Outlook clásico de este equipo y Teams web (perfil de Chrome de la app, iniciar_sesion_teams.bat).
+
+# Días hacia atrás que se revisan en la primera carga.
+dias_historial = 30
+# Días que se conservan los mensajes descargados (datos locales).
+dias_retencion = 90
+
+# Conversaciones de canales de equipos de Teams (solo las que Teams web tiene sincronizadas).
+incluir_canales = true
+incluir_calendario = true
+dias_calendario_futuro = 14
+
+# Proyectos a los que se asocian los pendientes (subcarpetas de carpeta_proyectos).
+carpeta_proyectos = '%USERPROFILE%\OneDrive - Iplacex\Subdirección Análisis Institucional - Todos los proyectos'
+proyectos = [
+  "1. Información General",
+  "2. Desarrollo Institucional",
+  "3. Análisis",
+  "4. Gestión de Dirección",
+]
+
+# Se ignoran mensajes cuyo remitente o asunto contenga alguno de estos textos (sin distinguir mayúsculas).
+excluir_remitentes = ["no-reply", "noreply", "no_reply"]
+excluir_asuntos = []
+
+# Motor de IA en modo no interactivo. El lote se adjunta como @archivo.
+comando_ia = ["omp", "-p", "--no-session", "--no-tools", "--no-lsp", "--no-extensions"]
+# Siempre "proveedor/modelo" exacto: tus mensajes no deben llegar al modelo que omp tenga por defecto.
+# modelo_ia lee los mensajes; modelo_omp resuelve un pendiente con "Resolver con omp".
+modelo_ia = "anthropic/claude-sonnet-5-6"
+modelo_omp = "anthropic/claude-opus-5-6"
+# Tamaño máximo (caracteres) de cada lote enviado a la IA.
+max_caracteres_lote = 60000

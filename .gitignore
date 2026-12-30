@@ -1,0 +1,17 @@
+# Datos personales e institucionales: nunca salen del computador
+datos/
+exportes/
+
+# Entorno local
+.venv/
+__pycache__/
+.claude/settings.local.json
+
+# Artefactos de trabajo de impeccable (la skill se reinstala con: npx impeccable install)
+.impeccable/review/
+.impeccable/live/
+.impeccable/mocks/
+.impeccable/questions/
+.impeccable/config.local.json
+.claude/skills/impeccable/
+.claude/agents/
