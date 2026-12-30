@@ -79,12 +79,13 @@ def relatar(cfg: Config, datos: dict) -> dict:
     return relato
 
 
-def nombres(cfg: Config, textos: list[str]) -> list[str]:
-    """Nombres de personas que aparecen en los textos."""
-    n = _objeto(cfg, "nombres.md", {"textos": textos}).get("nombres")
-    if not isinstance(n, list):
-        raise ErrorIA("La revisión de nombres no devolvió la lista 'nombres'.")
-    return [x for x in n if isinstance(x, str)]
+def revisar_privacidad(cfg: Config, textos: dict[str, str]) -> tuple[list[str], set[str]]:
+    """(nombres de personas que aparecen, ids de los textos con información sensible de alguien)."""
+    r = _objeto(cfg, "revision.md", {"textos": [{"id": i, "texto": t} for i, t in textos.items()]})
+    nombres, sensibles = r.get("nombres"), r.get("sensibles")
+    if not isinstance(nombres, list) or not isinstance(sensibles, list):
+        raise ErrorIA("La revisión de privacidad llegó incompleta.")
+    return [x for x in nombres if isinstance(x, str)], {str(x) for x in sensibles} & textos.keys()
 
 
 def resumir(cfg: Config, datos: dict) -> str:

@@ -37,11 +37,11 @@ Cada tarea, y también el resumen general, tiene un botón **Resolver con omp** 
 
 En **Página web › Ver y publicar** puedes publicar este mismo dashboard en GitHub Pages, en solo lectura, para abrirlo desde cualquier parte. Desde entonces se actualiza cada vez que presionas **Actualizar**.
 
-- **Protección:** la dirección es pública, pero los datos van cifrados (AES-256) y solo se abren con la contraseña que genera la app. No uses una propia ni la publiques: lo que protege los datos es que nadie pueda adivinarla.
+- **Contraseña:** la eliges en ese panel y se guarda solo en tu equipo. Los datos van cifrados con ella (AES-256), pero cualquiera puede descargarlos y probar claves: si es fácil de adivinar, la página es en la práctica pública.
 - **Qué sale:** todo lo que muestra el dashboard: resumen, plan, checklist, notas, fuentes y archivos.
-- **Datos personales:** se ocultan nombres (aparecen como «Persona 1»), correos, teléfonos, RUT y enlaces a chats o carpetas personales. Una revisión con IA busca nombres en los textos nuevos; si no puede hacerse, o si el control final encuentra algo, no se publica.
+- **Datos personales:** se ocultan nombres (aparecen como «Persona 1»), correos, teléfonos, RUT y enlaces a chats o carpetas personales. Quedan fuera las tareas con información sensible de una persona, como salud, remuneración o sanciones; el panel dice cuáles. Una revisión con IA hace ambas cosas en los textos nuevos; si no puede, o si el control final encuentra algo, no se publica.
 - **Privadas:** con **Hacer privada**, una tarea no sale en la página, el resumen ni el plan.
-- **Si la contraseña llega a quien no debía:** «Cambiar contraseña» vuelve a cifrar todo. «Dejar de publicar» quita los datos.
+- **Para cambiar la contraseña,** escríbela en el panel y publica de nuevo. «Dejar de publicar» quita los datos.
 
 La primera vez, activa Pages en GitHub si no se activó solo: *Settings › Pages › Deploy from a branch › gh-pages*. Requiere git con sesión iniciada en GitHub.
 

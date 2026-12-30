@@ -43,8 +43,8 @@ def _ultima_actividad(t: dict) -> str:
     return max((r.get("fecha") or "" for r in t.get("origen", []) + t.get("evidencia", [])), default="")
 
 
-def estado_ui(registrar_visita: bool, publica: bool = False) -> dict:
-    """Con `publica`, lo que se cuenta y lista excluye las tareas marcadas como privadas."""
+def estado_ui(registrar_visita: bool, publica: bool = False, excluir: frozenset[str] = frozenset()) -> dict:
+    """Con `publica`, lo que se cuenta y lista no incluye las tareas marcadas como privadas ni las de `excluir`."""
     cfg = cargar_config()
     manual = leer_json(MANUAL, {})
     sync = leer_json(SYNC, {})
@@ -55,6 +55,8 @@ def estado_ui(registrar_visita: bool, publica: bool = False) -> dict:
     tareas, privadas = [], []
     for t in leer_json(TAREAS, {}).values():
         e = efectiva(t, manual)
+        if t["id"] in excluir:
+            continue
         if e["privada"]:
             privadas.append(e["privada"])
             if publica:

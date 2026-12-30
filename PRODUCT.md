@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Local web app: a Python standard-library HTTP server (`app/servidor.py`) serves a hand-built HTML/CSS/JS interface and a JSON API on `localhost`. Distribution: code only, in the GitHub repository `ddai-iplacex/dashboard-tareas`, with an installer (`instalar.bat`); data never leaves each computer. Optionally the user publishes a read-only copy of the same interface to GitHub Pages (`app/publicar.py`), refreshed on every update: data encrypted with AES-256-GCM under a generated passphrase. It carries the full content except items marked private; only personal data (names, contacts, national IDs, chat links) is masked.
+Local web app: a Python standard-library HTTP server (`app/servidor.py`) serves a hand-built HTML/CSS/JS interface and a JSON API on `localhost`. Distribution: code only, in the GitHub repository `ddai-iplacex/dashboard-tareas`, with an installer (`instalar.bat`); data never leaves each computer. Optionally the user publishes a read-only copy of the same interface to GitHub Pages (`app/publicar.py`), refreshed on every update: data encrypted with AES-256-GCM under a password the user picks. A guessable password makes the page effectively public, so personal data never leaves: names, contacts, national IDs and chat links are masked, and items with sensitive information about a person are left out. The rest is complete, except items marked private.
 
 ## Users
 

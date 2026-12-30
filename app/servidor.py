@@ -218,7 +218,8 @@ class Manejador(BaseHTTPRequestHandler):
                 return self._error(404, "Paso no encontrado")
 
         if ruta == "/api/publicacion":
-            accion = {"publicar": publicar.publicar, "nueva_clave": lambda: publicar.publicar(nueva_clave=True),
+            clave = cuerpo.get("clave")
+            accion = {"publicar": lambda: publicar.publicar(None if clave is None else str(clave)),
                       "retirar": publicar.retirar}.get(cuerpo.get("accion"))
             if not accion:
                 return self._error(400, "Acción inválida")

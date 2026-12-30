@@ -472,23 +472,25 @@ function pintarPagina(p, estado = "", ocupado = false) {
   const n = `${plural(p.tareas, "tarea abierta", "tareas abiertas")}, ${plural(p.consideraciones, "consideración", "consideraciones")} y ${plural(p.cerradas, "cerrada")}`;
   $("#pagina").innerHTML = `<h2 id="pagina-titulo">Página web</h2>
     <p>${p.activa ? `<b>Publicada ${esc(cuando(p.fecha))}.</b> Se actualiza cada vez que presionas Actualizar.` : "<b>Sin publicar.</b> Es este mismo dashboard, en solo lectura, para abrirlo desde cualquier parte."}</p>
-    ${p.activa ? `<dl><dt>Dirección</dt><dd><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url)}</a><button class="btn btn-sm" data-copiar-texto="${esc(p.url)}">Copiar</button></dd>
-      <dt>Contraseña</dt><dd><code>${esc(p.clave)}</code><button class="btn btn-sm" data-copiar-texto="${esc(p.clave)}">Copiar</button></dd></dl>` : ""}
+    <dl><dt>Dirección</dt><dd><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url)}</a><button class="btn btn-sm" data-copiar-texto="${esc(p.url)}">Copiar</button></dd>
+      <dt><label for="clave-pagina">Contraseña</label></dt><dd><input id="clave-pagina" value="${esc(p.clave || "")}" autocomplete="off" spellcheck="false"></dd></dl>
     <h3 class="rotulo">Qué sale</h3>
-    <p>${p.error ? `<b class="atr">${esc(p.error)}</b>` : `${n}.`} ${p.privadas ? `${plural(p.privadas, "privada")} no ${p.privadas === 1 ? "sale" : "salen"}.` : "No has marcado ninguna como privada: hazlo con «Hacer privada» al desplegarla."}</p>
+    <p>${p.error ? `<b class="atr">${esc(p.error)}</b>` : `${n}.`} ${p.privadas ? `${plural(p.privadas, "privada")} no ${p.privadas === 1 ? "sale" : "salen"}.` : "No has marcado ninguna como privada: hazlo con «Hacer privada» al desplegarla."}${p.sensibles.length ? ` Quedan fuera por tener información sensible de una persona: ${p.sensibles.join(", ")}.` : ""}</p>
     <p>Sale todo su contenido: resumen, plan, checklist, notas, fuentes y archivos. Solo se ocultan los datos personales: nombres (aparecen como «Persona 1»), correos, teléfonos, RUT y enlaces a chats.</p>
     <h3 class="rotulo">Cómo se protege</h3>
-    <p>La dirección es pública, pero los datos van cifrados: sin la contraseña son ilegibles. Quien la tenga verá todo lo publicado. Si llega a quien no debía, cámbiala.</p>
-    <div class="pie">${p.activa ? `<button class="btn btn-navy" data-pagina="publicar">Publicar ahora</button><button class="btn" data-pagina="nueva_clave">Cambiar contraseña</button><button class="btn" data-pagina="retirar">Dejar de publicar</button>` : '<button class="btn btn-navy" data-pagina="publicar">Publicar</button>'}<span class="sep"></span><button class="btn btn-quieto" data-acc="cerrar-pagina">Cerrar</button></div>
+    <p>Los datos van cifrados con la contraseña. Si es fácil de adivinar, trata la página como pública: comparte solo lo que podría ver cualquiera.</p>
+    <div class="pie"><button class="btn btn-navy" data-pagina="publicar">${p.activa ? "Publicar ahora" : "Publicar"}</button>${p.activa ? '<button class="btn" data-pagina="retirar">Dejar de publicar</button>' : ""}<span class="sep"></span><button class="btn btn-quieto" data-acc="cerrar-pagina">Cerrar</button></div>
     <p role="status">${esc(estado)}</p>`;
   $("#pagina").querySelectorAll("[data-pagina]").forEach((b) => { b.disabled = ocupado || (!!p.error && b.dataset.pagina !== "retirar"); });
 }
 async function cambiarPagina(accion) {
-  pintarPagina(s.pagina, accion === "retirar" ? "Retirando la página…" : "Revisando que no salgan nombres y publicando…", true);
+  const escrita = $("#clave-pagina").value.trim().toLowerCase();
+  const orden = accion === "publicar" && escrita !== s.pagina.clave ? { accion, clave: escrita } : { accion };
+  pintarPagina({ ...s.pagina, clave: escrita }, accion === "retirar" ? "Retirando la página…" : "Revisando la privacidad y publicando…", true);
   let estado;
   try {
-    s.pagina = await api("/api/publicacion", { accion });
-    estado = { publicar: "Publicada. GitHub tarda cerca de un minuto en mostrarla.", nueva_clave: "Contraseña cambiada: la anterior ya no sirve.", retirar: "Página retirada." }[accion];
+    s.pagina = await api("/api/publicacion", orden);
+    estado = accion === "retirar" ? "Página retirada." : "Publicada. GitHub tarda cerca de un minuto en mostrarla.";
   } catch (err) { estado = err.message; }
   pintarPagina(s.pagina, estado);
 }

@@ -1,9 +1,9 @@
 """Publica el dashboard en GitHub Pages: la misma interfaz, en solo lectura y con los datos cifrados.
 
-La página es pública, así que lo que protege los datos es el cifrado (AES-256-GCM con clave derivada por PBKDF2), no la
-pantalla de contraseña. Por eso la contraseña la genera el programa: una corta o adivinable se rompe sin conexión.
-Sale todo el contenido del dashboard, salvo lo marcado como privado. Solo se ocultan los datos personales: nombres de
-remitentes, destinatarios y responsables, los que una revisión con IA encuentra en los textos, contactos y RUT.
+Los datos van cifrados (AES-256-GCM con clave derivada por PBKDF2) con la contraseña que elige el usuario. Cualquiera puede
+descargarlos y probar claves sin conexión: con una fácil de adivinar, la página es en la práctica pública. Por eso los
+datos personales no salen nunca: se ocultan nombres, contactos y RUT, y quedan fuera las tareas con información sensible
+de una persona. Lo demás sale completo, salvo lo marcado como privado.
 """
 from __future__ import annotations
 
@@ -26,14 +26,13 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 import vista
 from comun import DATOS, FUENTES, RAIZ, RESUMEN, SYNC, TAREAS, ahora, cargar_config, escribir_json, iso, leer_json
-from ia import ErrorIA, nombres as nombres_en
+from ia import ErrorIA, revisar_privacidad
 
-ESTADO = DATOS / "publicacion.json"  # existe solo si la publicación está activa
-NOMBRES = DATOS / "nombres.json"     # nombres que encontró la IA y textos ya revisados (por hash)
+ESTADO = DATOS / "publicacion.json"  # contraseña (cifrada por Windows) y fecha de la última publicación, si está activa
+REVISION = DATOS / "revision.json"   # nombres que encontró la IA y, por hash de texto revisado, si es sensible
 WEB = RAIZ / "web"
 RAMA = "gh-pages"
 ITERACIONES = 600_000
-ALFABETO = "abcdefghjkmnpqrstuvwxyz23456789"  # sin caracteres que se confundan al dictarla
 
 
 class ErrorPublicar(RuntimeError):
@@ -180,21 +179,26 @@ def _textos(t: dict) -> str:
         *(x for r in t.get("referencias", []) for x in (r["nombre"], r.get("ubicacion")))) if x)
 
 
-def _revisar_textos(tareas: list[dict], relato: dict | None, plan: str) -> None:
-    """La IA busca nombres en los textos que aún no ha revisado. Sin revisión no se publica."""
-    e = leer_json(NOMBRES, {"nombres": [], "revisados": []})
-    textos = [_textos(t) for t in tareas] + (["\n".join(v for k, v in relato.items() if k != "fecha")] if relato else [])
-    textos += [plan] if plan else []
-    huella = lambda s: hashlib.sha1(s.encode()).hexdigest()[:16]
-    vistos = set(e["revisados"])
-    nuevos = [s for s in textos if huella(s) not in vistos]
-    if nuevos:
+def _revisar(tareas: list[dict], relato: dict | None, plan: str, con_ia: bool) -> tuple[set[str], set[str]]:
+    """(nombres hallados por la IA, ids con información sensible; «relato» y «plan» cuentan como ids).
+    Con `con_ia` revisa los textos nuevos o cambiados: si no puede, no se publica."""
+    e = leer_json(REVISION, {"nombres": [], "revisados": {}})
+    textos = {t["id"]: _textos(t) for t in tareas}
+    if relato:
+        textos["relato"] = "\n".join(v for k, v in relato.items() if k != "fecha")
+    if plan:
+        textos["plan"] = plan
+    huella = {i: hashlib.sha1(s.encode()).hexdigest()[:16] for i, s in textos.items()}
+    nuevos = {i: s for i, s in textos.items() if huella[i] not in e["revisados"]}
+    if nuevos and con_ia:
         try:
-            hallados = nombres_en(cargar_config(), nuevos)
+            nombres, sensibles = revisar_privacidad(cargar_config(), nuevos)
         except ErrorIA as err:
-            raise ErrorPublicar(f"No se publicó: no se pudo revisar si quedaban nombres. {err}")
-        escribir_json(NOMBRES, {"nombres": sorted({*e["nombres"], *(n.strip() for n in hallados if n.strip())}),
-                                "revisados": [huella(s) for s in textos]})
+            raise ErrorPublicar(f"No se publicó: no se pudo revisar la privacidad de los textos. {err}")
+        e = {"nombres": sorted({*e["nombres"], *(n.strip() for n in nombres if n.strip())}),
+             "revisados": {h: i in sensibles if i in nuevos else e["revisados"][h] for i, h in huella.items()}}
+        escribir_json(REVISION, e)
+    return set(e["nombres"]), {i for i, h in huella.items() if e["revisados"].get(h)}
 
 
 def contenido(revisar: bool = True) -> dict:
@@ -206,11 +210,17 @@ def contenido(revisar: bool = True) -> dict:
         relato = None
     if plan and iso(datetime.fromtimestamp(RESUMEN.stat().st_mtime, timezone.utc)) < d["privada_desde"]:
         plan = ""
-    if revisar:
-        _revisar_textos(d["tareas"], relato, plan)
+    hallados, sensibles = _revisar(d["tareas"], relato, plan, con_ia=revisar)
+    folios = sorted(f"P-{t['folio']:03d}" for t in d["tareas"] if t["id"] in sensibles)
+    if folios:
+        d = vista.estado_ui(registrar_visita=False, publica=True, excluir=frozenset(sensibles))
+    if "relato" in sensibles or relato and any(f in " ".join(relato.values()) for f in folios):
+        relato = None
+    if "plan" in sensibles:
+        plan = ""
     sync = leer_json(SYNC, {})
     a = Anonimizador(_nombres(leer_json(FUENTES, {}), leer_json(TAREAS, {})), (sync.get("usuario") or {}).get("nombre", ""),
-                     set(leer_json(NOMBRES, {}).get("nombres", [])))
+                     hallados)
     # Los enlaces a correos solo abren en este equipo, y los de Teams llevan identificadores de las personas del chat.
     mensaje = lambda r: {"tipo": r["tipo"], "fecha": r.get("fecha"), "de": a.quien(r.get("de")),
                          "titulo": a.texto(r.get("titulo")), "descripcion": a.texto(r.get("descripcion"))}
@@ -234,7 +244,7 @@ def contenido(revisar: bool = True) -> dict:
         "le_debes": [{**x, "nombre": a.quien(x["nombre"])} for x in d["le_debes"]],
         "te_deben": [{**x, "nombre": a.quien(x["nombre"])} for x in d["te_deben"]],
         "relato": relato and {k: v if k == "fecha" else a.texto(v) for k, v in relato.items()},
-        "plan": a.texto(plan), "publicado": iso(ahora()),
+        "plan": a.texto(plan), "publicado": iso(ahora()), "sensibles": folios,
     }
     if n := a.restos(json.dumps(datos, ensure_ascii=False)):
         raise ErrorPublicar(f"No se publicó: el control encontró {n} dato(s) personal(es) que el filtro no quitó.")
@@ -246,18 +256,17 @@ def contenido(revisar: bool = True) -> dict:
 b64 = lambda b: base64.b64encode(b).decode()
 
 
-def _guardar(e: dict) -> None:
-    escribir_json(ESTADO, e)
+def fijar_clave(clave: str) -> None:
+    """Contraseña de la página, sin distinguir mayúsculas. La protege Windows: solo la lee este usuario."""
+    clave = clave.strip().lower()
+    if not clave:
+        raise ErrorPublicar("La contraseña no puede estar vacía.")
+    protegida = win32crypt.CryptProtectData(clave.encode(), "dashboard", None, None, None, 0)
+    escribir_json(ESTADO, {**leer_json(ESTADO, {}), "clave": b64(protegida), "sal": b64(secrets.token_bytes(16))})
 
 
-def _nueva_clave() -> dict:
-    clave = "-".join("".join(secrets.choice(ALFABETO) for _ in range(5)) for _ in range(4))  # ~99 bits
-    protegida = win32crypt.CryptProtectData(clave.encode(), "dashboard", None, None, None, 0)  # solo este usuario de Windows
-    return {"clave": b64(protegida), "sal": b64(secrets.token_bytes(16))}
-
-
-def _clave(e: dict) -> str:
-    return win32crypt.CryptUnprotectData(base64.b64decode(e["clave"]), None, None, None, 0)[1].decode()
+def _clave(e: dict) -> str | None:
+    return win32crypt.CryptUnprotectData(base64.b64decode(e["clave"]), None, None, None, 0)[1].decode() if "clave" in e else None
 
 
 def cifrar(datos: dict, clave: str, sal: bytes) -> dict:
@@ -306,33 +315,40 @@ def _subir(archivos: dict[str, bytes], repositorio: str) -> None:
 # ---------------------------------------------------------------- acciones
 
 def activa() -> bool:
-    return ESTADO.exists()
+    return "fecha" in leer_json(ESTADO, {})
 
 
-def publicar(nueva_clave: bool = False) -> None:
-    """Publica el estado actual. La primera vez, o con `nueva_clave`, genera la contraseña."""
-    e = leer_json(ESTADO, None)
-    if not e or nueva_clave:
-        e = _nueva_clave()
-    _subir(sitio(cifrar(contenido(), _clave(e), base64.b64decode(e["sal"]))), cargar_config().repositorio_pagina)
-    _guardar({**e, "fecha": iso(ahora())})
+def publicar(clave: str | None = None) -> None:
+    """Publica el estado actual; con `clave`, cambia antes la contraseña."""
+    if clave is not None:
+        fijar_clave(clave)
+    e = leer_json(ESTADO, {})
+    if "clave" not in e:
+        raise ErrorPublicar("Escribe una contraseña para la página.")
+    datos = contenido()
+    del datos["sensibles"]  # es solo para el panel local
+    _subir(sitio(cifrar(datos, _clave(e), base64.b64decode(e["sal"]))), cargar_config().repositorio_pagina)
+    escribir_json(ESTADO, {**e, "fecha": iso(ahora())})
 
 
 def retirar() -> None:
+    """Quita los datos de la página. La contraseña se conserva para la próxima vez."""
     _subir(sitio(None), cargar_config().repositorio_pagina)
-    ESTADO.unlink(missing_ok=True)
+    escribir_json(ESTADO, {k: v for k, v in leer_json(ESTADO, {}).items() if k != "fecha"})
 
 
 def resumen() -> dict:
     """Para el panel del dashboard: qué se publicaría y, si está activa, dónde y con qué contraseña."""
-    e, cfg = leer_json(ESTADO, None), cargar_config()
+    e, cfg = leer_json(ESTADO, {}), cargar_config()
     try:
-        ts, error = contenido(revisar=False)["tareas"], None
+        d, error = contenido(revisar=False), None
     except ErrorPublicar as err:
-        ts, error = [], str(err)
+        d, error = {"tareas": [], "sensibles": []}, str(err)
+    ts = d["tareas"]
     abierta = lambda t: t["estado"] in ("pendiente", "esperando")
     privadas = vista.estado_ui(registrar_visita=False)["privadas"]
-    return {"activa": bool(e), "fecha": e and e["fecha"], "clave": e and _clave(e), "url": cfg.url_pagina, "error": error,
+    return {"activa": "fecha" in e, "fecha": e.get("fecha"), "clave": _clave(e), "url": cfg.url_pagina, "error": error,
+            "sensibles": d["sensibles"],
             "tareas": sum(t["tipo"] == "tarea" and abierta(t) for t in ts),
             "consideraciones": sum(t["tipo"] == "consideracion" and abierta(t) for t in ts),
             "cerradas": sum(not abierta(t) for t in ts), "privadas": privadas}
