@@ -33,6 +33,8 @@ Abre **Mis pendientes** y presiona **Actualizar**. La primera carga revisa 30 d�
 
 Cada tarea, y también el resumen general, tiene un botón **Resolver con omp** que prepara un prompt con todo el contexto. La primera vez eliges a cuál de tus sesiones de omp abiertas en **Tern** enviarlo; después el botón va directo a esa mientras siga disponible. Solo se ofrecen sesiones de este equipo, libres y con modelo de Anthropic. También puedes abrir una sesión nueva o usar **Copiar prompt** para pegarlo donde quieras.
 
+En la página web el botón abre esa misma tarea en el dashboard de tu computador, con el prompt listo: eliges la sesión y presionas **Enviar a omp**. Funciona solo en el equipo donde tienes el dashboard abierto.
+
 ### Página web
 
 En **Página web › Ver y publicar** puedes publicar este mismo dashboard en GitHub Pages para abrirlo desde cualquier parte. Desde entonces se actualiza cada vez que presionas **Actualizar** y cuando llegan cambios hechos en la página.

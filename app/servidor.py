@@ -130,8 +130,8 @@ class Manejador(BaseHTTPRequestHandler):
         self.send_response(codigo)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
-        if sesion:  # sin Max-Age: dura hasta cerrar el navegador
-            self.send_header("Set-Cookie", f"{COOKIE}={sesion}; HttpOnly; SameSite=Strict; Path=/")
+        if sesion:  # sin Max-Age: dura hasta cerrar el navegador. Lax: vale al llegar por un enlace de la página publicada
+            self.send_header("Set-Cookie", f"{COOKIE}={sesion}; HttpOnly; SameSite=Lax; Path=/")
         self.send_header("Content-Length", str(len(cuerpo)))
         self.end_headers()
         self.wfile.write(cuerpo)

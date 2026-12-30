@@ -2,6 +2,7 @@
 // En la página publicada es la misma: publico.js entrega los datos descifrados y, con la llave de edición, anota los cambios.
 const PUBLICA = !!window.publicado;
 const edita = () => !PUBLICA || window.edicion.activa;
+const LOCAL = "http://localhost:8601/";  // el dashboard en el PC (app/servidor.py): ahí están Tern y omp
 
 const VISTAS = [
   { id: "hoy", nombre: "Hoy" },
@@ -310,7 +311,7 @@ function relato() {
   const acto = (nombre, x) => `<section><h3>${nombre}</h3><p>${texto(x)}</p></section>`;
   return `<details class="relato" data-seccion="relato" ${s.plegados.has("relato") ? "" : "open"}><summary><h2>${esc(r.titular)}</h2><span class="chev">${icono("abajo")}</span></summary>
     ${acto("Lo realizado", r.realizado)}${acto("Lo que sigue", r.por_realizar)}${acto("Lo pendiente", r.pendiente)}
-    <div class="relato-pie"><small>Escrito por la IA ${esc(cuando(r.fecha))}. Se reescribe al actualizar.</small>${PUBLICA ? "" : '<button class="btn btn-sm" data-exportar="resumen">Resolver con omp</button>'}</div>
+    <div class="relato-pie"><small>Escrito por la IA ${esc(cuando(r.fecha))}. Se reescribe al actualizar.</small>${botonOmp("resumen", "btn btn-sm")}</div>
     ${cajaOmp("resumen")}</details>`;
 }
 
@@ -381,8 +382,12 @@ function checklist(t) {
     ${editable && completa(t) ? '<div class="completa" role="status"><p><b>Todos los pasos están listos.</b> ¿Cerramos la tarea?</p><button class="btn btn-navy" data-estado="resuelto">Cerrar tarea</button></div>' : ""}`;
 }
 
+/** En la página publicada abre esta misma tarea en el dashboard del PC. */
+const botonOmp = (id, clase = "btn") => PUBLICA ? `<a class="${clase}" href="${LOCAL}#omp=${id}" target="_blank" rel="noopener" data-omp-local="${id}">Resolver con omp</a>`
+  : `<button class="${clase}" data-exportar="${id}">Resolver con omp</button>`;
 /** Prompt listo: a qué sesión de omp enviarlo, o copiarlo. */
 function cajaOmp(id) {
+  if (PUBLICA) return s.ompLocal !== id ? "" : `<div class="export"><p role="status"><b>Se abrió en el dashboard de este equipo.</b> Elige ahí la sesión y presiona «Enviar a omp». Si no cargó, abre primero el dashboard: omp solo funciona en el computador donde lo tienes instalado.${window.edicion.sinGuardar() ? " Tienes cambios sin guardar: omp aún no los ve." : ""}</p></div>`;
   const ex = s.exportes[id];
   if (!ex) return "";
   const opciones = ex.sesiones.map((x) => `<option value="${x.id}" ${x.motivo ? "disabled" : ""} ${x.id === ex.destino ? "selected" : ""}>${esc([x.titulo.slice(0, 60), x.carpeta.slice(0, 40), x.modelo].filter(Boolean).join(" · "))}${x.motivo ? ` (${esc(x.motivo)})` : ""}</option>`).join("");
@@ -401,7 +406,7 @@ function panel(t) {
   const meta = [["Pide", t.solicitante && tu(t.solicitante)], ["Responsable", tu(t.responsable)], ["Plazo", t.plazo && fechaCorta(t.plazo)],
     ["Pospuesta hasta", t.pospuesta && fechaCorta(t.posponer_hasta)], ["Proyecto", proyectoCorto(t.proyecto)], ["Prioridad", t.prioridad]]
     .filter(([, v]) => v).map(([k, v]) => `<span>${k}: <b>${esc(v)}</b></span>`).join("");
-  const resolver = PUBLICA ? "" : `<span class="sep"></span><button class="btn" data-privada="${t.id}" aria-pressed="${!!t.privada}" title="Las privadas no salen en la página web, el resumen ni el plan">${t.privada ? "Quitar privada" : "Hacer privada"}</button><button class="btn" data-exportar="${t.id}">Resolver con omp</button>`;
+  const resolver = `<span class="sep"></span>${PUBLICA ? "" : `<button class="btn" data-privada="${t.id}" aria-pressed="${!!t.privada}" title="Las privadas no salen en la página web, el resumen ni el plan">${t.privada ? "Quitar privada" : "Hacer privada"}</button>`}${botonOmp(t.id)}`;
   const cierreTxt = ab ? "" : t.resolucion || (t.estado_manual ? `La cerraste tú, ${cuando(t.fecha_manual)}.` : "");
   return `<div class="panel">
     ${t.revisar ? `<p class="aviso-revisar">${icono("info")}<span>Hubo actividad nueva después de tu último cambio y la IA ahora la ve como <b>${esc(t.estado_ia)}</b>. Revisa los mensajes y decide.</span></p>` : ""}
@@ -421,7 +426,7 @@ function panel(t) {
       ${t.referencias?.length ? `<h3 class="rotulo">Archivos y documentos</h3><ul>${t.referencias.map(referencia).join("")}</ul>` : ""}
     </div></div>
     ${cajaOmp(t.id)}
-    ${!edita() ? "" : `<div class="pie">${!ab ? '<button class="btn" data-estado="pendiente">Reabrir</button>'
+    ${!edita() ? (ab ? `<div class="pie">${resolver}</div>` : "") : `<div class="pie">${!ab ? '<button class="btn" data-estado="pendiente">Reabrir</button>'
       : consid ? '<button class="btn" data-estado="resuelto">Marcar revisada</button>' + resolver
         : `${completa(t) ? "" : '<button class="btn" data-estado="resuelto">Cerrar tarea</button>'}
         ${t.estado === "esperando" ? '<button class="btn" data-estado="pendiente">Ya me respondieron</button>' : '<button class="btn" data-estado="esperando">Esperando a otro</button>'}
@@ -458,13 +463,13 @@ async function cambiarPaso(tid, pid, orden) {
   } finally { repintar(); }  // si falló, la casilla vuelve a su estado real
 }
 
-/** Prepara el prompt. Si ya elegiste una sesión de Tern y sigue disponible, lo lleva directo a ella. */
-async function resolverConOmp(id) {
+/** Prepara el prompt. Si ya elegiste una sesión de Tern y sigue disponible, lo lleva directo a ella; sin `directo`, solo lo deja listo. */
+async function resolverConOmp(id, directo = true) {
   const ex = await api(`/api/exportar/${id}`, {});
   const libres = ex.sesiones.filter((x) => !x.motivo);
   const elegida = libres.find((x) => x.id === s.sesionOmp);
   s.exportes[id] = { ...ex, destino: (elegida || libres[0])?.id || "nueva" };
-  try { if (elegida) await enviarAOmp(id); }
+  try { if (elegida && directo) await enviarAOmp(id); }
   finally {  // si no se pudo enviar, el panel queda para elegir otra sesión o copiar el prompt
     repintar();
     document.querySelector(`[data-caja="${id}"]`)?.scrollIntoView({ block: "nearest" });
@@ -476,6 +481,19 @@ async function enviarAOmp(id) {
   if (ex.destino !== "nueva") localStorage.setItem("sesionOmp", s.sesionOmp = ex.destino);
   repintar();
   avisar(`Enviado a ${ex.enviado}`);
+}
+
+/** Llegada desde «Resolver con omp» de la página publicada (#omp=id). Nunca envía solo: cualquier sitio puede abrir este enlace. */
+async function llegarDeLaPagina() {
+  const id = location.hash.match(/^#omp=([\w-]+)$/)?.[1];
+  if (!id || PUBLICA) return;
+  if (id === "resumen") { s.plegados.delete("relato"); irA("hoy"); }
+  else {
+    irA("hoy");
+    if (!porId(id)) return avisar("Esa tarea no está en el dashboard de este equipo");
+    abrir(id);
+  }
+  await resolverConOmp(id, false);
 }
 
 /** Pide la llave que permite guardar cambios desde la página publicada. */
@@ -607,6 +625,7 @@ document.addEventListener("click", conAviso(async (e) => {
   else if (d.quitarPaso) { await cambiarPaso(tid, d.quitarPaso, { quitado: true }); avisar("Paso quitado", () => cambiarPaso(tid, d.quitarPaso, { quitado: false })); }
   else if (d.outlook) { await api("/api/abrir", { tipo: "outlook", valor: d.outlook }); avisar("Abriendo en Outlook…"); }
   else if (d.carpeta) { await api("/api/abrir", { tipo: "carpeta", valor: d.carpeta }); avisar("Abriendo en el Explorador…"); }
+  else if (d.ompLocal) { s.ompLocal = d.ompLocal; setTimeout(repintar); }  // después de que el navegador siga el enlace
   else if (d.exportar || d.enviar) {
     b.disabled = true;  // Tern tarda un momento: evita enviar dos veces
     try { await (d.exportar ? resolverConOmp(d.exportar) : enviarAOmp(d.enviar)); } finally { b.disabled = false; }
@@ -729,4 +748,4 @@ document.addEventListener("visibilitychange", async () => {
 
 const inicial = location.hash.slice(1);
 if (VISTAS.some((x) => x.id === inicial)) s.vista = inicial;
-cargar(true).catch((err) => { $("#principal").innerHTML = vacio("No se pudo cargar", `${esc(err.message)}. Cierra y vuelve a abrir el dashboard.`); });
+cargar(true).then(() => llegarDeLaPagina().catch((err) => avisar(err.message)), (err) => { $("#principal").innerHTML = vacio("No se pudo cargar", `${esc(err.message)}. Cierra y vuelve a abrir el dashboard.`); });
