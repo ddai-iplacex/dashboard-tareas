@@ -24,9 +24,11 @@ proyectos = [
 excluir_remitentes = ["no-reply", "noreply", "no_reply"]
 excluir_asuntos = []
 
-# Página publicada en GitHub Pages (cifrada y en solo lectura). Solo se usa si activas "Página web" en el dashboard.
+# Página publicada en GitHub Pages (cifrada). Solo se usa si activas "Página web" en el dashboard.
 repositorio_pagina = "https://github.com/ddai-iplacex/dashboard-tareas.git"
 url_pagina = "https://ddai-iplacex.github.io/dashboard-tareas/"
+# Donde la página guarda los cambios. Va aparte del código para que la llave de edición no permita tocar nada más.
+repositorio_cambios = "https://github.com/ddai-iplacex/dashboard-cambios.git"
 
 # Motor de IA en modo no interactivo. El lote se adjunta como @archivo.
 comando_ia = ["omp", "-p", "--no-session", "--no-tools", "--no-lsp", "--no-extensions"]

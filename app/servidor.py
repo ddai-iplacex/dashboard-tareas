@@ -11,16 +11,19 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pythoncom
 
-from comun import APP, DATOS, FUENTES, MANUAL, RAIZ, RELATO, TAREAS, ahora, cargar_config, escribir_json, iso, leer_json
-from estado import ABIERTOS, ESTADOS, cambiar_paso, efectiva
+from comun import APP, DATOS, FUENTES, MANUAL, RAIZ, RELATO, TAREAS, ahora, cargar_config, iso, leer_json
+from estado import ABIERTOS, efectiva
 import acceso
+import cambios
 import exportar
+import manual
 import outlook_local
 import publicar
 import teams_web
@@ -32,38 +35,45 @@ ORIGENES = {f"http://127.0.0.1:{PUERTO}", f"http://localhost:{PUERTO}"}
 WEB = RAIZ / "web"
 LOG = DATOS / "actualizacion.log"
 ENTRY_ID = re.compile(r"^[0-9A-F]{20,400}$")
-FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-MAX_PASO = 300
 COOKIE = "pendientes_sesion"
 GENERAL = "resumen"  # id de exportación del resumen general, en vez del de una tarea
 
 _proceso: subprocess.Popen | None = None
-_bloqueo_manual = threading.Lock()
+_publicando = threading.Lock()
+_edicion: dict = {"recibido": None, "error": None}  # última recepción de cambios de la página, para el panel
+
+CADA = 60               # segundos entre revisiones de cambios hechos en la página
+ENTRE_PUBLICACIONES = 6 * 60  # GitHub Pages admite unas 10 por hora
 
 
-def _guardar_manual(tid: str, cambios: dict) -> None:
-    with _bloqueo_manual:
-        m = leer_json(MANUAL, {})
-        e = {**m.get(tid, {}), **cambios}
-        if cambios.keys() - {"privada"}:  # marcarla privada no es un cambio de la tarea
-            e["fecha"] = iso(ahora())
-        m[tid] = {k: v for k, v in e.items() if v not in (None, "")}
-        escribir_json(MANUAL, m)
+def _recibir_cambios() -> int:
+    """Aplica lo guardado en la página. Si no se puede leer, lo deja anotado y se reintenta después."""
+    try:
+        n = cambios.recibir()
+    except cambios.ErrorGit as e:
+        _edicion["error"] = str(e)
+        return 0
+    _edicion["error"] = None
+    if n:
+        _edicion["recibido"] = iso(ahora())
+    return n
 
 
-def _guardar_paso(tid: str, pid: str | None, orden: dict) -> dict:
-    """Cambia el checklist sin tocar la `fecha` del cambio de estado. KeyError si no existe la tarea o el paso."""
-    t = leer_json(TAREAS, {})[tid]
-    with _bloqueo_manual:
-        m = leer_json(MANUAL, {})
-        pid = cambiar_paso(t, m.setdefault(tid, {}).setdefault("pasos", {}), pid, orden, iso(ahora()))
-        escribir_json(MANUAL, m)
-    return {"id": pid, "pasos": efectiva(t, m)["pasos"]}
-
-
-def _tarea(tid: str) -> dict | None:
-    t = leer_json(TAREAS, {}).get(tid)
-    return efectiva(t, leer_json(MANUAL, {})) if t else None
+def _atender_pagina() -> None:
+    """Hilo de fondo: recibe los cambios de la página y la vuelve a publicar con ellos ya filtrados."""
+    por_publicar, ultima = False, -ENTRE_PUBLICACIONES
+    while True:
+        try:
+            if publicar.activa():
+                por_publicar = bool(_recibir_cambios()) or por_publicar
+                if por_publicar and time.monotonic() - ultima >= ENTRE_PUBLICACIONES:
+                    ultima = time.monotonic()
+                    with _publicando:
+                        publicar.publicar()
+                    por_publicar = False
+        except Exception as e:  # el hilo no puede morir: el error se ve en el panel y se reintenta
+            _edicion["error"] = str(e)
+        time.sleep(CADA)
 
 
 def _exportar(tid: str) -> tuple[Path, Path, str] | None:
@@ -73,12 +83,12 @@ def _exportar(tid: str) -> tuple[Path, Path, str] | None:
         relato = leer_json(RELATO, None)
         if not relato:
             return None
-        manual, hoy = leer_json(MANUAL, {}), ahora().astimezone().date().isoformat()
-        abiertas = [t for t in (efectiva(t, manual) for t in leer_json(TAREAS, {}).values())
+        marcas, hoy = leer_json(MANUAL, {}), ahora().astimezone().date().isoformat()
+        abiertas = [t for t in (efectiva(t, marcas) for t in leer_json(TAREAS, {}).values())
                     if t["tipo"] == "tarea" and t["estado"] in ABIERTOS and (t.get("posponer_hasta") or "") <= hoy]
         texto = exportar.prompt_general(relato, abiertas, cfg)
         return exportar.guardar(GENERAL, "general", texto), cfg.carpeta_proyectos, texto
-    t = _tarea(tid)
+    t = manual.tarea(tid)
     if not t:
         return None
     texto = exportar.prompt(t, leer_json(FUENTES, {}), cfg)
@@ -96,6 +106,8 @@ def _iniciar_actualizacion() -> dict:
     global _proceso
     if _proceso is not None and _proceso.poll() is None:
         return _actualizacion()
+    if publicar.activa():
+        _recibir_cambios()  # antes de leer y publicar de nuevo: así no se pierde lo editado en la página
     salida = open(LOG, "w", encoding="utf-8")
     _proceso = subprocess.Popen([sys.executable, str(APP / "actualizar.py")], cwd=APP, stdout=salida,
                                 stderr=subprocess.STDOUT, env={**os.environ, "PYTHONIOENCODING": "utf-8"},
@@ -160,7 +172,7 @@ class Manejador(BaseHTTPRequestHandler):
         if ruta == "/api/actualizacion":
             return self._json(_actualizacion())
         if ruta == "/api/publicacion":
-            return self._json(publicar.resumen())
+            return self._json({**publicar.resumen(), "edicion": _edicion})
         self._error(404, "No encontrado")
 
     def do_POST(self) -> None:
@@ -186,48 +198,35 @@ class Manejador(BaseHTTPRequestHandler):
             return self._json(_iniciar_actualizacion())
 
         if m := re.fullmatch(r"/api/tarea/([\w-]+)", ruta):
-            tid = m.group(1)
-            if not _tarea(tid):
+            try:
+                manual.cambiar_tarea(m.group(1), cuerpo)
+            except KeyError:
                 return self._error(404, "Pendiente no encontrado")
-            cambios = {}
-            if "estado" in cuerpo:  # null quita el cambio manual y vuelve al estado que propone la IA
-                if cuerpo["estado"] is not None and cuerpo["estado"] not in ESTADOS:
-                    return self._error(400, "Estado inválido")
-                cambios["estado"] = cuerpo["estado"]
-            if "nota" in cuerpo:
-                cambios["nota"] = str(cuerpo["nota"])[:4000]
-            if "posponer_hasta" in cuerpo:
-                v = cuerpo["posponer_hasta"]
-                if v and not FECHA.match(str(v)):
-                    return self._error(400, "Fecha inválida")
-                cambios["posponer_hasta"] = v or None
-            if "privada" in cuerpo:
-                cambios["privada"] = iso(ahora()) if cuerpo["privada"] else None
-            _guardar_manual(tid, cambios)
+            except ValueError as e:
+                return self._error(400, str(e))
             return self._json({"ok": True})
 
         if m := re.fullmatch(r"/api/tarea/([\w-]+)/pasos(?:/([\w-]+))?", ruta):
-            orden = {k: bool(cuerpo[k]) for k in ("hecho", "quitado", "rechazar") if k in cuerpo}
-            if "texto" in cuerpo or m.group(2) is None:
-                orden["texto"] = " ".join(str(cuerpo.get("texto") or "").split())[:MAX_PASO]
-                if not orden["texto"]:
-                    return self._error(400, "Escribe el paso")
             try:
-                return self._json(_guardar_paso(m.group(1), m.group(2), orden))
+                return self._json(manual.cambiar_paso(m.group(1), m.group(2), cuerpo))
             except KeyError:
                 return self._error(404, "Paso no encontrado")
+            except ValueError as e:
+                return self._error(400, str(e))
 
         if ruta == "/api/publicacion":
             clave = cuerpo.get("clave")
             accion = {"publicar": lambda: publicar.publicar(None if clave is None else str(clave)),
+                      "cargos": lambda: publicar.fijar_cargos(cuerpo.get("cargos") or {}),
                       "retirar": publicar.retirar}.get(cuerpo.get("accion"))
             if not accion:
                 return self._error(400, "Acción inválida")
             try:
-                accion()
+                with _publicando:
+                    accion()
             except publicar.ErrorPublicar as e:
                 return self._error(409, str(e))
-            return self._json(publicar.resumen())
+            return self._json({**publicar.resumen(), "edicion": _edicion})
 
         if m := re.fullmatch(r"/api/exportar/([\w-]+)", ruta):
             exp = _exportar(m.group(1))
@@ -287,6 +286,7 @@ def main() -> None:
         webbrowser.open(f"http://localhost:{PUERTO}/")
         return
     url = f"http://localhost:{PUERTO}/"
+    threading.Thread(target=_atender_pagina, daemon=True).start()
     print(f"Dashboard en {url}  (cierra esta ventana para detenerlo)", flush=True)
     if "--sin-navegador" not in sys.argv:
         webbrowser.open(url)

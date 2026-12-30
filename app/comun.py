@@ -40,6 +40,7 @@ class Config:
     excluir_asuntos: list[str]
     repositorio_pagina: str
     url_pagina: str
+    repositorio_cambios: str
     comando_ia: list[str]
     modelo_ia: str
     modelo_omp: str
@@ -61,6 +62,7 @@ def cargar_config() -> Config:
         excluir_asuntos=[s.lower() for s in c["excluir_asuntos"]],
         repositorio_pagina=c["repositorio_pagina"],
         url_pagina=c["url_pagina"],
+        repositorio_cambios=c["repositorio_cambios"],
         comando_ia=c["comando_ia"],
         modelo_ia=c["modelo_ia"],
         modelo_omp=c["modelo_omp"],

@@ -35,15 +35,27 @@ Cada tarea, y también el resumen general, tiene un botón **Resolver con omp** 
 
 ### Página web
 
-En **Página web › Ver y publicar** puedes publicar este mismo dashboard en GitHub Pages, en solo lectura, para abrirlo desde cualquier parte. Desde entonces se actualiza cada vez que presionas **Actualizar**.
+En **Página web › Ver y publicar** puedes publicar este mismo dashboard en GitHub Pages para abrirlo desde cualquier parte. Desde entonces se actualiza cada vez que presionas **Actualizar** y cuando llegan cambios hechos en la página.
 
 - **Contraseña:** la eliges en ese panel y se guarda solo en tu equipo. Los datos van cifrados con ella (AES-256), pero cualquiera puede descargarlos y probar claves: si es fácil de adivinar, la página es en la práctica pública.
 - **Qué sale:** todo lo que muestra el dashboard: resumen, plan, checklist, notas, fuentes y archivos.
-- **Datos personales:** se ocultan nombres (aparecen como «Persona 1»), correos, teléfonos, RUT y enlaces a chats o carpetas personales. Quedan fuera las tareas con información sensible de una persona, como salud, remuneración o sanciones; el panel dice cuáles. Una revisión con IA hace ambas cosas en los textos nuevos; si no puede, o si el control final encuentra algo, no se publica.
+- **Datos personales:** las personas aparecen por su cargo, según el directorio de Outlook; el panel deja escribir el de quienes no están y, sin cargo, salen como «una persona». Se ocultan correos, teléfonos, RUT y enlaces a chats o carpetas personales. Quedan fuera las tareas con información sensible de una persona, como salud, remuneración o sanciones; el panel dice cuáles. Una revisión con IA hace ambas cosas en los textos nuevos; si no puede, o si el control final encuentra algo, no se publica.
 - **Privadas:** con **Hacer privada**, una tarea no sale en la página, el resumen ni el plan.
 - **Para cambiar la contraseña,** escríbela en el panel y publica de nuevo. «Dejar de publicar» quita los datos.
 
 La primera vez, activa Pages en GitHub si no se activó solo: *Settings › Pages › Deploy from a branch › gh-pages*. Requiere git con sesión iniciada en GitHub.
+
+#### Editar desde la página
+
+La contraseña permite mirar. Para modificar hace falta una **llave de edición**, un token de GitHub que se activa una vez en cada navegador:
+
+1. Crea en GitHub el repositorio público `dashboard-cambios` (el de `repositorio_cambios` en `config.toml`).
+2. En la página, presiona **Editar › Crea la llave en GitHub**. Elige *Only select repositories*, marca solo `dashboard-cambios` y genera la llave.
+3. Pégala en la página y presiona **Activar**.
+
+Después marca pasos, cierra o pospón tareas, agrega pasos y notas, y presiona **Guardar cambios**. Los estados, plazos y casillas se ven de inmediato. Los textos nuevos los ven los demás cuando tu equipo los recibe, les quita los nombres y vuelve a publicar: tarda unos minutos con el dashboard abierto. Viajan sellados y solo ese equipo puede leerlos.
+
+La llave queda en el navegador: no la actives en equipos compartidos. Si la pierdes, elimínala en GitHub (*Settings › Developer settings › Fine-grained tokens*); no da acceso al código ni a tus datos.
 
 ### Contraseña
 

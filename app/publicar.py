@@ -1,19 +1,18 @@
-"""Publica el dashboard en GitHub Pages: la misma interfaz, en solo lectura y con los datos cifrados.
+"""Publica el dashboard en GitHub Pages: la misma interfaz, con los datos cifrados. Los cambios que se hacen en ella
+llegan por cambios.py.
 
 Los datos van cifrados (AES-256-GCM con clave derivada por PBKDF2) con la contraseña que elige el usuario. Cualquiera puede
 descargarlos y probar claves sin conexión: con una fácil de adivinar, la página es en la práctica pública. Por eso los
-datos personales no salen nunca: se ocultan nombres, contactos y RUT, y quedan fuera las tareas con información sensible
-de una persona. Lo demás sale completo, salvo lo marcado como privado.
+datos personales no salen nunca: las personas aparecen por su cargo, se ocultan contactos y RUT, y quedan fuera las tareas
+con información sensible de alguien. Lo demás sale completo, salvo lo marcado como privado.
 """
 from __future__ import annotations
 
 import base64
 import hashlib
 import json
-import os
 import re
 import secrets
-import subprocess
 import tempfile
 import unicodedata
 from datetime import datetime, timezone
@@ -24,12 +23,15 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.hashes import SHA256
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
+import cambios
+import outlook_local
 import vista
 from comun import DATOS, FUENTES, RAIZ, RESUMEN, SYNC, TAREAS, ahora, cargar_config, escribir_json, iso, leer_json
 from ia import ErrorIA, revisar_privacidad
 
 ESTADO = DATOS / "publicacion.json"  # contraseña (cifrada por Windows) y fecha de la última publicación, si está activa
 REVISION = DATOS / "revision.json"   # nombres que encontró la IA y, por hash de texto revisado, si es sensible
+CARGOS = DATOS / "cargos.json"       # {cargo, persona} por nombre: del directorio de Outlook, o el cargo que escribió el usuario
 WEB = RAIZ / "web"
 RAMA = "gh-pages"
 ITERACIONES = 600_000
@@ -61,17 +63,22 @@ def _norm(s: str) -> str:
 
 
 class Anonimizador:
-    """Cambia los nombres de personas conocidas (remitentes, destinatarios, solicitantes y responsables) por
-    «Persona N», también cuando aparecen solo con nombre de pila o apellido."""
+    """Cambia los nombres de personas conocidas (remitentes, destinatarios, solicitantes y responsables) por su cargo,
+    también cuando aparecen solo con nombre de pila o apellido. Sin cargo conocido: «una persona»."""
 
-    def __init__(self, nombres: set[str], yo: str, hallados: set[str] = frozenset()):
-        """`hallados`: nombres que la IA encontró en los textos; se buscan tal cual, también en minúscula en una ruta."""
+    def __init__(self, nombres: set[str], yo: str, hallados: set[str] = frozenset(), cargos: dict[str, dict] | None = None):
+        """`hallados`: nombres que la IA encontró en los textos; se buscan tal cual, también en minúscula en una ruta.
+        `cargos`: {cargo, persona} por nombre. Dos personas con el mismo cargo se distinguen con un número."""
+        self.cargos = {_norm(n): c for n, c in (cargos or {}).items()}
+        self.usados: dict[str, int] = {}
+        self.completos: set[str] = set()  # nombres y apellidos: el control final verifica que no quede ninguno
+        self.contexto = {"Yo"}  # personas de la tarea en curso: deciden de quién es un nombre de pila repetido
         self.yo = _norm(yo)
         nombres = nombres | hallados
         mios = set(self.yo.split())
         literales = sorted((h for h in hallados if len(h) >= 3 and not set(self._palabras(h)) <= mios), key=len, reverse=True)
         self.literal = re.compile(rf"(?<![^\W\d_])(?:{'|'.join(map(re.escape, literales))})(?![^\W\d_])") if literales else None
-        self.etiquetas: dict[str, str] = {}
+        self.etiquetas: dict[str, str] = {"Yo": "Yo"}
         self.duenos: dict[str, set[str]] = {}
         partes = {p for n in nombres for p in self.personas(n) if _norm(p) != self.yo}
         for p in sorted(partes, key=lambda p: (-len(p.split()), p)):  # primero los completos: «Ana» puede ser «Ana Soto»
@@ -92,13 +99,29 @@ class Anonimizador:
         return [p for p in re.findall(r"[a-z]{3,}", _norm(n.split("@")[0])) if p not in ("del", "las", "los")]
 
     def _registrar(self, n: str) -> str:
-        e = self.etiquetas.setdefault(_norm(n), f"Persona {len(self.etiquetas) + 1}")
+        """Devuelve la clave interna de la persona: su nombre oficial o, si no está en el directorio, el que se usó."""
+        d = self.cargos.get(_norm(n), {})
+        k = _norm(d.get("persona") or n)
+        if k == self.yo:
+            k = "Yo"
+        if len(n.split()) >= 2:
+            self.completos.add(_norm(n))
+        if k not in self.etiquetas:
+            cargo = d.get("cargo", "")
+            if cargo:
+                self.usados[cargo] = self.usados.get(cargo, 0) + 1
+                cargo += f" {self.usados[cargo]}" if self.usados[cargo] > 1 else ""
+            self.etiquetas[k] = cargo or "una persona"
         for p in self._palabras(n):
-            self.duenos.setdefault(p, set()).add(e)
-        return e
+            self.duenos.setdefault(p, set()).add(k)
+        return k
+
+    def en_tarea(self, *nombres: str | None) -> None:
+        """Fija las personas de la tarea que se va a filtrar. Yo estoy en todas: son mis correos."""
+        self.contexto = {"Yo"} | {k for n in nombres if n for p in self.personas(n) if (k := self._clave(self._palabras(p)))}
 
     def quien(self, n: str | None) -> str:
-        """Solicitante o responsable: «yo», un área tal cual, «Persona N» o «Persona N (área)»."""
+        """Solicitante, responsable o remitente: «yo», un área tal cual, o el cargo de la persona."""
         n = (n or "").strip()
         if not n:
             return ""
@@ -108,13 +131,19 @@ class Anonimizador:
         areas = [self.texto(p) for p in SEPARADOR.split(n) if p and p not in personas]
         if not personas:
             return self.texto(n)
-        return self._registrar(personas[0]) + (f" ({', '.join(areas)})" if areas else "")
+        e = self._etiqueta(self._palabras(personas[0]))
+        return f"{e} ({', '.join(areas)})" if areas and e == "una persona" else e
 
-    def _etiqueta(self, palabras: list[str]) -> str:
-        """«Persona N» si las palabras apuntan a una sola persona conocida."""
+    def _clave(self, palabras: list[str]) -> str | None:
+        """La persona, si las palabras apuntan a una sola conocida o a una sola de esta tarea."""
         duenos = [self.duenos.get(p, set()) for p in palabras]
         comunes = set.intersection(*duenos) if duenos else set()
-        return next(iter(comunes)) if len(comunes) == 1 else "una persona"
+        if len(comunes) > 1:
+            comunes &= self.contexto
+        return next(iter(comunes)) if len(comunes) == 1 else None
+
+    def _etiqueta(self, palabras: list[str]) -> str:
+        return self.etiquetas.get(self._clave(palabras), "una persona")
 
     def _secuencia(self, m: re.Match) -> str:
         partes = re.split(rf"({PALABRA})", m.group())
@@ -155,9 +184,46 @@ class Anonimizador:
     def restos(self, s: str) -> int:
         """Nombres completos, contactos o RUT que siguen a la vista. Debe ser 0 para publicar."""
         n = _norm(s)
-        return (sum(e in n for e in self.etiquetas if len(e.split()) >= 2) + sum(len(p.findall(s)) for p, _ in CONTACTO)
+        return (sum(e in n for e in self.completos) + sum(len(p.findall(s)) for p, _ in CONTACTO)
                 + sum(not self.enlace_seguro(u) for u in URL.findall(s))
                 + (len(self.literal.findall(s)) if self.literal else 0))
+
+
+def _yo() -> str:
+    return (leer_json(SYNC, {}).get("usuario") or {}).get("nombre", "")
+
+
+def _cargos(nombres: set[str]) -> dict[str, dict]:
+    """{cargo, persona} por nombre. Consulta en Outlook solo los nombres completos que aún no ha buscado: uno de pila
+    podría ser de cualquiera."""
+    guardados = leer_json(CARGOS, {})
+    faltan = sorted({p for n in nombres for p in Anonimizador.personas(n) if len(p.split()) >= 2 or "@" in p} - guardados.keys())
+    if faltan:
+        try:
+            guardados |= outlook_local.directorio(faltan)
+        except outlook_local.ErrorOutlook:
+            return guardados  # sin Outlook aparecen como «una persona» y se buscan la próxima vez
+        # Teams a veces muestra el nombre con palabras de más y el directorio no lo reconoce.
+        oficiales = {frozenset(_norm(c["persona"]).split()): c for c in guardados.values() if c["persona"]}
+        for n in faltan:
+            mias = set(_norm(n).split())
+            iguales = [c for o, c in oficiales.items() if len(o) >= 3 and o <= mias]
+            if not guardados[n]["persona"] and len(iguales) == 1:
+                guardados[n] = dict(iguales[0])
+        escribir_json(CARGOS, guardados)
+    return guardados
+
+
+def sin_cargo() -> list[str]:
+    """Personas que el directorio no resolvió, para que el usuario escriba su cargo."""
+    yo = _norm(_yo())
+    return sorted(n for n, c in leer_json(CARGOS, {}).items() if not c["cargo"] and _norm(n) != yo)
+
+
+def fijar_cargos(nuevos: dict[str, str]) -> None:
+    guardados = leer_json(CARGOS, {})
+    escribir_json(CARGOS, guardados | {n: {**guardados[n], "cargo": " ".join(str(c).split())[:80]}
+                                       for n, c in nuevos.items() if n in guardados})
 
 
 def _nombres(fuentes: dict, tareas: dict) -> set[str]:
@@ -223,9 +289,9 @@ def contenido(revisar: bool = True) -> dict:
         relato = None
     if "plan" in sensibles:
         plan = ""
-    sync = leer_json(SYNC, {})
-    a = Anonimizador(_nombres(leer_json(FUENTES, {}), leer_json(TAREAS, {})), (sync.get("usuario") or {}).get("nombre", ""),
-                     hallados)
+    fuentes = leer_json(FUENTES, {})
+    nombres = _nombres(fuentes, leer_json(TAREAS, {}))
+    a = Anonimizador(nombres, _yo(), hallados, _cargos(nombres | hallados))
     # Los enlaces a correos solo abren en este equipo, y los de Teams llevan identificadores de las personas del chat.
     mensaje = lambda r: {"tipo": r["tipo"], "fecha": r.get("fecha"), "de": a.quien(r.get("de")),
                          "titulo": a.texto(r.get("titulo")), "descripcion": a.texto(r.get("descripcion"))}
@@ -234,15 +300,28 @@ def contenido(revisar: bool = True) -> dict:
         ub = r.get("ubicacion") or ""
         web = r["clase"] == "url" and a.enlace_seguro(ub)
         return {"nombre": a.texto(r["nombre"]), "ubicacion": ub if web else a.texto(ub), "clase": "url" if web else "texto"}
-    tareas = [{
-        **{k: t.get(k) for k in COPIADOS},
-        **{k: a.texto(t.get(k)) for k in ("titulo", "descripcion", "resolucion", "nota_usuario")},
-        "solicitante": a.quien(t.get("solicitante")), "responsable": a.quien(t.get("responsable")),
-        "pasos": [{"id": p["id"], "texto": a.texto(p["texto"]), "hecho": bool(p["hecho"]), "sugerido": bool(p["sugerido"])}
-                  for p in t["pasos"]],
-        "origen": [mensaje(r) for r in t["origen"]], "evidencia": [mensaje(r) for r in t["evidencia"]],
-        "referencias": [archivo(r) for r in t.get("referencias", [])],
-    } for t in d["tareas"]]
+
+    def paso(p: dict) -> dict:
+        s = p["sugerido"]
+        texto = a.texto(p["texto"])  # `oculto`: se cambió algo al filtrar; editarlo en la página perdería el original
+        return {"id": p["id"], "texto": texto, "oculto": texto != p["texto"], "hecho": bool(p["hecho"]),
+                "sugerido": s and {"tipo": s["tipo"], "fecha": s.get("fecha"), "descripcion": a.texto(s.get("descripcion"))}}
+
+    def ficha(t: dict) -> dict:
+        mensajes = t["origen"] + t["evidencia"]
+        a.en_tarea(t.get("solicitante"), t.get("responsable"), *(r.get("de") for r in mensajes),
+                   *(p for r in mensajes for p in fuentes.get(r.get("item_id"), {}).get("para") or []))
+        return {
+            **{k: t.get(k) for k in COPIADOS},
+            **{k: a.texto(t.get(k)) for k in ("titulo", "descripcion", "resolucion", "nota_usuario")},
+            "solicitante": a.quien(t.get("solicitante")), "responsable": a.quien(t.get("responsable")),
+            "pasos": [paso(p) for p in t["pasos"]],
+            "origen": [mensaje(r) for r in t["origen"]], "evidencia": [mensaje(r) for r in t["evidencia"]],
+            "referencias": [archivo(r) for r in t.get("referencias", [])],
+        }
+
+    tareas = [ficha(t) for t in d["tareas"]]
+    a.en_tarea()
     datos = {
         "hoy": d["hoy"], "yo": "yo", "tareas": tareas, "proyectos": d["proyectos"], "visita_anterior": d["visita_anterior"],
         "llegadas": d["llegadas"], "salidas": d["salidas"],
@@ -253,6 +332,7 @@ def contenido(revisar: bool = True) -> dict:
     }
     if n := a.restos(json.dumps(datos, ensure_ascii=False)):
         raise ErrorPublicar(f"No se publicó: el control encontró {n} dato(s) personal(es) que el filtro no quitó.")
+    datos["edicion"] = cambios.para_pagina()  # claves e ids al azar: después del control, que busca teléfonos y RUT
     return datos
 
 
@@ -297,7 +377,6 @@ def sitio(cifrado: dict | None) -> dict[str, bytes]:
 
 def _subir(archivos: dict[str, bytes], repositorio: str) -> None:
     """Reemplaza la rama completa por un único commit: las versiones anteriores no quedan en el historial."""
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
         for nombre, datos in archivos.items():
             f = Path(d) / nombre
@@ -307,14 +386,9 @@ def _subir(archivos: dict[str, bytes], repositorio: str) -> None:
                      ["config", "user.email", "ddai-iplacex@users.noreply.github.com"], ["add", "-A"],
                      ["commit", "-q", "-m", "Publicación"], ["push", "-q", "--force", repositorio, RAMA]):
             try:
-                r = subprocess.run(["git", "-C", d, *args], capture_output=True, text=True, encoding="utf-8", env=env,
-                                   timeout=120, creationflags=subprocess.CREATE_NO_WINDOW)
-            except FileNotFoundError:
-                raise ErrorPublicar("No se encontró git en este equipo.")
-            except subprocess.TimeoutExpired:
-                raise ErrorPublicar("GitHub no respondió en 2 minutos.")
-            if r.returncode:
-                raise ErrorPublicar(f"No se pudo subir a GitHub: {(r.stderr or r.stdout).strip()[-300:]}")
+                cambios.git(*args, carpeta=d)
+            except cambios.ErrorGit as e:
+                raise ErrorPublicar(f"No se pudo subir a GitHub: {e}")
 
 
 # ---------------------------------------------------------------- acciones
@@ -353,7 +427,7 @@ def resumen() -> dict:
     abierta = lambda t: t["estado"] in ("pendiente", "esperando")
     privadas = vista.estado_ui(registrar_visita=False)["privadas"]
     return {"activa": "fecha" in e, "fecha": e.get("fecha"), "clave": _clave(e), "url": cfg.url_pagina, "error": error,
-            "sensibles": d["sensibles"],
+            "sensibles": d["sensibles"], "sin_cargo": sin_cargo(),
             "tareas": sum(t["tipo"] == "tarea" and abierta(t) for t in ts),
             "consideraciones": sum(t["tipo"] == "consideracion" and abierta(t) for t in ts),
             "cerradas": sum(not abierta(t) for t in ts), "privadas": privadas}

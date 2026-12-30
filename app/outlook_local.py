@@ -34,6 +34,20 @@ def _mapi():
         raise ErrorOutlook(f"No se pudo abrir Outlook clásico: {e}")
 
 
+def directorio(nombres: list[str]) -> dict[str, dict]:
+    """{cargo, persona} de cada nombre según el directorio de la institución; vacíos si no está. `persona` es su nombre
+    oficial: dos formas de escribir a la misma persona lo comparten."""
+    ns, r = _mapi(), {}
+    for n in nombres:
+        try:
+            q = ns.CreateRecipient(n)
+            u = q.AddressEntry.GetExchangeUser() if q.Resolve() else None
+        except pythoncom.com_error:
+            u = None
+        r[n] = {"cargo": " ".join((u.JobTitle or "").split()) if u else "", "persona": u.Name if u else ""}
+    return r
+
+
 def _utc(t) -> datetime:
     """Outlook entrega hora local etiquetada como UTC: se reinterpreta como local."""
     return datetime(t.year, t.month, t.day, t.hour, t.minute, t.second).astimezone(timezone.utc)

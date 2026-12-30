@@ -1,6 +1,7 @@
 // Dashboard de pendientes: interfaz sin dependencias sobre la API local (app/servidor.py).
-// En la página publicada (publico.js) es la misma, en solo lectura y con los datos ya descifrados.
-const PUBLICA = typeof window.leerPublicado === "function";
+// En la página publicada es la misma: publico.js entrega los datos descifrados y, con la llave de edición, anota los cambios.
+const PUBLICA = !!window.publicado;
+const edita = () => !PUBLICA || window.edicion.activa;
 
 const VISTAS = [
   { id: "hoy", nombre: "Hoy" },
@@ -106,7 +107,7 @@ function md(texto) {
 
 // ---------------------------------------------------------------- API
 async function api(ruta, cuerpo) {
-  if (PUBLICA) return window.leerPublicado();  // lo único que pide es el estado
+  if (PUBLICA) return cuerpo === undefined ? window.publicado.leer() : window.publicado.editar(ruta, cuerpo);
   const r = await fetch(ruta, cuerpo === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo),
   });
@@ -152,7 +153,7 @@ function conFoco(pintado) {
   n?.focus({ preventScroll: true });
   if (n && cursor != null) n.setSelectionRange(cursor, cursor);
 }
-const repintar = () => conFoco(() => { pintarRiel(); pintarPrincipal(); });
+const repintar = () => conFoco(() => { if (PUBLICA) pintarBarra(); pintarRiel(); pintarPrincipal(); });
 function pintar() {
   conFoco(() => {
     pintarBarra();
@@ -164,7 +165,14 @@ function pintar() {
 
 function pintarBarra() {
   const d = s.datos, a = d.actualizacion;
-  if (PUBLICA) { $("#estado-sync").textContent = `Actualizado ${cuando(d.publicado)} · solo lectura`; return; }
+  if (PUBLICA) {
+    const n = window.edicion.sinGuardar();
+    $("#estado-sync").textContent = `Actualizado ${cuando(d.publicado)}${edita() ? "" : " · solo lectura"}`;
+    $("#edicion").innerHTML = !edita() ? '<button class="btn" data-acc="editar">Editar</button>'
+      : `<button class="btn btn-quieto" data-acc="${n ? "descartar-cambios" : "salir-edicion"}">${n ? "Descartar cambios" : "Salir de edición"}</button>
+        <button class="btn btn-azul" data-acc="guardar-cambios" ${n ? "" : "disabled"}>${n ? `Guardar ${plural(n, "cambio")}` : "Guardar cambios"}</button>`;
+    return;
+  }
   const sync = $("#estado-sync"), btn = $("#actualizar");
   btn.disabled = a.corriendo;
   btn.textContent = a.corriendo ? "Actualizando…" : "Actualizar";
@@ -228,7 +236,7 @@ function lista(ts, tipo) {
 function item(t) {
   const des = s.abierto === t.id, tipo = tipoLista(t);
   return `<article class="item ${tipo}${des ? " abierto" : ""}" data-item="${t.id}">
-    ${tipo === "consideracion" ? `<label class="revisada"><input type="checkbox" data-revisada="${t.id}" data-foco="revisada-${t.id}" aria-label="Revisada: ${esc(t.titulo)}" ${PUBLICA ? "disabled" : ""}></label>` : ""}
+    ${tipo === "consideracion" ? `<label class="revisada"><input type="checkbox" data-revisada="${t.id}" data-foco="revisada-${t.id}" aria-label="Revisada: ${esc(t.titulo)}" ${edita() ? "" : "disabled"}></label>` : ""}
     <button class="fila" data-id="${t.id}" data-foco="fila-${t.id}" aria-expanded="${des}">${LISTAS[tipo].celdas(t)}<span class="chev">${icono("abajo")}</span></button>
     ${des ? panel(t) : ""}</article>`;
 }
@@ -319,7 +327,7 @@ function cambios() {
 
 function lateral() {
   const d = s.datos;
-  const quien = (x, vista, detalle, c, texto) => `<button class="quien" data-persona="${esc(x.nombre)}" data-ir="${vista}"><span><b>${esc(x.nombre)}</b><small>${detalle}</small></span><span class="st" data-c="${c}">${texto}</span></button>`;
+  const quien = (x, vista, detalle, c, texto) => `<button class="quien" data-persona="${esc(x.nombre)}" data-ir="${vista}"><span><b>${esc(x.nombre[0].toUpperCase() + x.nombre.slice(1))}</b><small>${detalle}</small></span><span class="st" data-c="${c}">${texto}</span></button>`;
   const debes = d.le_debes.slice(0, 6).map((x) => quien(x, "pendientes", plural(x.ids.length, "pendiente"),
     x.dias === null ? "sin_plazo" : x.dias < 0 ? "atrasado" : x.dias <= 3 ? "pronto" : "a_tiempo",
     x.dias === null ? "Sin plazo" : x.dias < 0 ? `${-x.dias} d de atraso` : x.dias === 0 ? "Hoy" : x.dias === 1 ? "Mañana" : `En ${x.dias} d`)).join("");
@@ -360,12 +368,12 @@ function paso(p, editable) {
   const duda = editable && estadoPaso(p) === "parte";
   return `<li class="paso" data-p="${estadoPaso(p)}">
     <label><input type="checkbox" data-paso="${p.id}" data-foco="paso-${p.id}" ${p.hecho ? "checked" : ""} ${editable ? "" : "disabled"}><span>${esc(p.texto)}</span></label>
-    ${editable ? `<span class="paso-acc"><button data-editar-paso="${p.id}" aria-label="Editar paso: ${esc(p.texto)}" title="Editar">${icono("editar")}</button><button data-quitar-paso="${p.id}" aria-label="Quitar paso: ${esc(p.texto)}" title="Quitar">${icono("cerrar")}</button></span>` : ""}
+    ${editable ? `<span class="paso-acc">${p.oculto ? "" : `<button data-editar-paso="${p.id}" aria-label="Editar paso: ${esc(p.texto)}" title="Editar">${icono("editar")}</button>`}<button data-quitar-paso="${p.id}" aria-label="Quitar paso: ${esc(p.texto)}" title="Quitar">${icono("cerrar")}</button></span>` : ""}
     ${duda ? `<div class="duda"><p><b>Parece hecho.</b> ${esc(p.sugerido.descripcion || "")} <small>${esc(NOMBRE_TIPO[p.sugerido.tipo] || "")} · ${esc(cuando(p.sugerido.fecha))}</small></p>
       <button class="btn btn-sm" data-confirmar="${p.id}">Sí, está hecho</button><button class="btn btn-sm" data-rechazar="${p.id}">No, falta</button>${abrirFuente(p.sugerido)}</div>` : ""}</li>`;
 }
 function checklist(t) {
-  const editable = abierta(t) && !PUBLICA;
+  const editable = abierta(t) && edita();
   if (!abierta(t) && !hechos(t)) return "";  // la cerró la IA o tú sin marcar pasos: mostrarlos vacíos confunde
   return `<h3 class="rotulo">Checklist${t.pasos.length ? ` · ${hechos(t)} de ${t.pasos.length}` : ""}</h3>
     ${t.pasos.length ? `<ul class="checklist">${t.pasos.map((p) => paso(p, editable)).join("")}</ul>` : "<p>Aún sin pasos. Agrega el primero, o la IA los propondrá en la próxima actualización.</p>"}
@@ -393,7 +401,7 @@ function panel(t) {
   const meta = [["Pide", t.solicitante && tu(t.solicitante)], ["Responsable", tu(t.responsable)], ["Plazo", t.plazo && fechaCorta(t.plazo)],
     ["Pospuesta hasta", t.pospuesta && fechaCorta(t.posponer_hasta)], ["Proyecto", proyectoCorto(t.proyecto)], ["Prioridad", t.prioridad]]
     .filter(([, v]) => v).map(([k, v]) => `<span>${k}: <b>${esc(v)}</b></span>`).join("");
-  const resolver = `<span class="sep"></span><button class="btn" data-privada="${t.id}" aria-pressed="${!!t.privada}" title="Las privadas no salen en la página web, el resumen ni el plan">${t.privada ? "Quitar privada" : "Hacer privada"}</button><button class="btn" data-exportar="${t.id}">Resolver con omp</button>`;
+  const resolver = PUBLICA ? "" : `<span class="sep"></span><button class="btn" data-privada="${t.id}" aria-pressed="${!!t.privada}" title="Las privadas no salen en la página web, el resumen ni el plan">${t.privada ? "Quitar privada" : "Hacer privada"}</button><button class="btn" data-exportar="${t.id}">Resolver con omp</button>`;
   const cierreTxt = ab ? "" : t.resolucion || (t.estado_manual ? `La cerraste tú, ${cuando(t.fecha_manual)}.` : "");
   return `<div class="panel">
     ${t.revisar ? `<p class="aviso-revisar">${icono("info")}<span>Hubo actividad nueva después de tu último cambio y la IA ahora la ve como <b>${esc(t.estado_ia)}</b>. Revisa los mensajes y decide.</span></p>` : ""}
@@ -402,7 +410,10 @@ function panel(t) {
       <p class="meta">${meta}</p>
       ${cierreTxt ? `<h3 class="rotulo">Cómo se resolvió</h3><p>${esc(cierreTxt)}</p>` : ""}
       ${consid ? (ab && t.pasos.length ? `<h3 class="rotulo">Cómo aplicarla</h3><ul class="md">${t.pasos.map((p) => `<li>${esc(p.texto)}</li>`).join("")}</ul>` : "") : checklist(t)}
-      ${PUBLICA ? (t.nota_usuario ? `<h3 class="rotulo">Mi nota</h3><p>${esc(t.nota_usuario)}</p>` : "") : `<h3 class="rotulo"><label for="nota">Mi nota</label></h3>
+      ${PUBLICA && t.nota_usuario ? `<h3 class="rotulo">Mi nota</h3><p class="texto-nota">${esc(t.nota_usuario)}</p>` : ""}
+      ${PUBLICA ? (edita() ? `<h3 class="rotulo"><label for="nota">Agregar a mi nota</label></h3>
+      <form class="nota" data-nota="${t.id}"><textarea id="nota" data-foco="nota-${t.id}" rows="2" placeholder="Se suma a lo que ya anotaste.">${esc(s.borradores[`nota-${t.id}`] ?? "")}</textarea><button class="btn btn-sm">Agregar</button></form>` : "")
+        : `<h3 class="rotulo"><label for="nota">Mi nota</label></h3>
       <form class="nota" data-nota="${t.id}"><textarea id="nota" data-foco="nota-${t.id}" rows="2" placeholder="Qué hiciste, qué falta, a quién le preguntaste. La IA la lee al actualizar.">${esc(s.borradores[`nota-${t.id}`] ?? t.nota_usuario ?? "")}</textarea><button class="btn btn-sm">Guardar nota</button></form>`}
     </div><div class="fuentes">
       ${t.evidencia?.length ? `<h3 class="rotulo">Evidencia</h3><ul>${t.evidencia.map(fuente).join("")}</ul>` : ""}
@@ -410,7 +421,7 @@ function panel(t) {
       ${t.referencias?.length ? `<h3 class="rotulo">Archivos y documentos</h3><ul>${t.referencias.map(referencia).join("")}</ul>` : ""}
     </div></div>
     ${cajaOmp(t.id)}
-    ${PUBLICA ? "" : `<div class="pie">${!ab ? '<button class="btn" data-estado="pendiente">Reabrir</button>'
+    ${!edita() ? "" : `<div class="pie">${!ab ? '<button class="btn" data-estado="pendiente">Reabrir</button>'
       : consid ? '<button class="btn" data-estado="resuelto">Marcar revisada</button>' + resolver
         : `${completa(t) ? "" : '<button class="btn" data-estado="resuelto">Cerrar tarea</button>'}
         ${t.estado === "esperando" ? '<button class="btn" data-estado="pendiente">Ya me respondieron</button>' : '<button class="btn" data-estado="esperando">Esperando a otro</button>'}
@@ -467,16 +478,35 @@ async function enviarAOmp(id) {
   avisar(`Enviado a ${ex.enviado}`);
 }
 
+/** Pide la llave que permite guardar cambios desde la página publicada. */
+function pintarLlave(estado = "") {
+  $("#llave").innerHTML = `<h2 id="llave-titulo">Editar desde la página</h2>
+    <p>La contraseña permite mirar. Para modificar hace falta una llave de edición, que se activa una vez en cada navegador.</p>
+    <form class="en-linea" data-llave><input type="password" aria-label="Llave de edición" placeholder="Pega aquí la llave: github_pat_…" autocomplete="off" required><button class="btn btn-navy">Activar</button></form>
+    <p role="status">${esc(estado)}</p>
+    <h3 class="rotulo">Si aún no tienes una</h3>
+    <ol class="md"><li><a href="${esc(window.edicion.enlaceLlave)}" target="_blank" rel="noopener">Crea la llave en GitHub</a>: el formulario se abre casi completo.</li>
+      <li>En <b>Repository access</b>, elige <b>Only select repositories</b> y marca <b>${esc(window.edicion.repositorio)}</b>.</li>
+      <li>Presiona <b>Generate token</b>, copia la llave y pégala aquí.</li></ol>
+    <p>Queda guardada en este navegador: no la actives en un equipo compartido.</p>
+    <div class="pie"><button class="btn btn-quieto" type="button" data-acc="cerrar-llave">Cerrar</button></div>`;
+}
+
 /** Panel de la página web publicada: qué sale, dónde está y con qué contraseña. */
 function pintarPagina(p, estado = "", ocupado = false) {
   const n = `${plural(p.tareas, "tarea abierta", "tareas abiertas")}, ${plural(p.consideraciones, "consideración", "consideraciones")} y ${plural(p.cerradas, "cerrada")}`;
   $("#pagina").innerHTML = `<h2 id="pagina-titulo">Página web</h2>
-    <p>${p.activa ? `<b>Publicada ${esc(cuando(p.fecha))}.</b> Se actualiza cada vez que presionas Actualizar.` : "<b>Sin publicar.</b> Es este mismo dashboard, en solo lectura, para abrirlo desde cualquier parte."}</p>
+    <p>${p.activa ? `<b>Publicada ${esc(cuando(p.fecha))}.</b> Se actualiza cuando presionas Actualizar y cuando llegan cambios hechos en ella.` : "<b>Sin publicar.</b> Es este mismo dashboard, para abrirlo desde cualquier parte."}</p>
     <dl><dt>Dirección</dt><dd><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url)}</a><button class="btn btn-sm" data-copiar-texto="${esc(p.url)}">Copiar</button></dd>
       <dt><label for="clave-pagina">Contraseña</label></dt><dd><input id="clave-pagina" value="${esc(p.clave || "")}" autocomplete="off" spellcheck="false"></dd></dl>
     <h3 class="rotulo">Qué sale</h3>
     <p>${p.error ? `<b class="atr">${esc(p.error)}</b>` : `${n}.`} ${p.privadas ? `${plural(p.privadas, "privada")} no ${p.privadas === 1 ? "sale" : "salen"}.` : "No has marcado ninguna como privada: hazlo con «Hacer privada» al desplegarla."}${p.sensibles.length ? ` Quedan fuera por tener información sensible de una persona: ${p.sensibles.join(", ")}.` : ""}</p>
-    <p>Sale todo su contenido: resumen, plan, checklist, notas, fuentes y archivos. Solo se ocultan los datos personales: nombres (aparecen como «Persona 1»), correos, teléfonos, RUT y enlaces a chats.</p>
+    <p>Sale todo su contenido: resumen, plan, checklist, notas, fuentes y archivos. Las personas aparecen por su cargo; se ocultan correos, teléfonos, RUT y enlaces a chats.</p>
+    ${p.sin_cargo.length ? `<details ${s.cargosAbiertos ? "open" : ""}><summary>${plural(p.sin_cargo.length, "persona")} sin cargo en el directorio</summary>
+      <p>En la página aparecen como «una persona». Escribe su cargo si quieres que se muestre.</p>
+      <form class="cargos" data-cargos>${p.sin_cargo.map((n, i) => `<label for="cargo-${i}">${esc(n)}</label><input id="cargo-${i}" data-nombre="${esc(n)}" maxlength="80" autocomplete="off">`).join("")}<button class="btn btn-sm">Guardar cargos</button></form></details>` : ""}
+    <h3 class="rotulo">Cambios hechos en la página</h3>
+    <p>${p.edicion.error ? `No se pudieron leer: ${esc(p.edicion.error)}` : p.edicion.recibido ? `Los últimos llegaron ${esc(cuando(p.edicion.recibido))}.` : "Aún no llega ninguno."} Este equipo los recibe cada minuto mientras el dashboard esté abierto.</p>
     <h3 class="rotulo">Cómo se protege</h3>
     <p>Los datos van cifrados con la contraseña. Si es fácil de adivinar, trata la página como pública: comparte solo lo que podría ver cualquiera.</p>
     <div class="pie"><button class="btn btn-navy" data-pagina="publicar">${p.activa ? "Publicar ahora" : "Publicar"}</button>${p.activa ? '<button class="btn" data-pagina="retirar">Dejar de publicar</button>' : ""}<span class="sep"></span><button class="btn btn-quieto" data-acc="cerrar-pagina">Cerrar</button></div>
@@ -548,6 +578,15 @@ const ACCIONES = {
   log: (b) => mostrarErrores(b, "Últimas líneas de la actualización", `<dd>${s.datos.actualizacion.lineas.slice(-12).map(esc).join("<br>")}</dd>`),
   pagina: async () => { s.pagina = await api("/api/publicacion"); pintarPagina(s.pagina); $("#pagina").showModal(); },
   "cerrar-pagina": () => $("#pagina").close(),
+  editar: () => { pintarLlave(); $("#llave").showModal(); },
+  "cerrar-llave": () => $("#llave").close(),
+  "salir-edicion": async () => { window.edicion.salir(); await cargar(); },
+  "descartar-cambios": async () => { window.edicion.descartar(); await cargar(); avisar("Cambios descartados"); },
+  "guardar-cambios": async (b) => {
+    b.disabled = true; b.textContent = "Guardando…";
+    try { await window.edicion.guardar(); avisar("Guardado. Las notas y los pasos nuevos los verán los demás cuando tu PC los reciba."); }
+    finally { await cargar(); }
+  },
   deshacer: async () => { $("#toast").hidden = true; await $("#toast")._deshacer?.(); },
 };
 const conAviso = (fn) => async (e) => { try { await fn(e); } catch (err) { avisar(err.message); } };
@@ -601,9 +640,28 @@ document.addEventListener("change", conAviso(async ({ target: el }) => {
 
 document.addEventListener("submit", conAviso(async (e) => {
   e.preventDefault();
+  if ("llave" in e.target.dataset) {
+    try { await window.edicion.activar(e.target.querySelector("input").value.trim()); } catch (err) { pintarLlave(err.message); return; }
+    $("#llave").close();
+    await cargar();
+    avisar("Edición activada en este navegador");
+    return;
+  }
+  if ("cargos" in e.target.dataset) {
+    const cargos = Object.fromEntries([...e.target.querySelectorAll("input")].filter((i) => i.value.trim()).map((i) => [i.dataset.nombre, i.value.trim()]));
+    s.cargosAbiertos = true;
+    s.pagina = await api("/api/publicacion", { accion: "cargos", cargos });
+    pintarPagina(s.pagina, "Cargos guardados. Se verán al publicar.");
+    return;
+  }
   const { agregar, editar, nota } = e.target.dataset, tid = s.abierto;
   const campo = e.target.querySelector("input, textarea"), clave = campo.dataset.foco, texto = campo.value.trim();
-  if (nota) {
+  if (nota && PUBLICA) {
+    if (!texto) return;
+    delete s.borradores[clave];
+    await api(`/api/tarea/${nota}`, { agregar_nota: texto });
+    await cargar();
+  } else if (nota) {
     await api(`/api/tarea/${nota}`, { nota: texto });
     porId(nota).nota_usuario = texto;
     delete s.borradores[clave];
@@ -642,7 +700,7 @@ document.addEventListener("toggle", ({ target: el }) => {
 }, true);
 
 document.addEventListener("keydown", (e) => {
-  if ($("#pagina")?.open) return;  // el diálogo maneja sus teclas
+  if ($("dialog[open]")) return;  // el diálogo maneja sus teclas
   const a = document.activeElement, escribiendo = a?.matches?.("input:not([type=checkbox]), textarea");
   if (e.key === "Escape") {
     cerrarErrores();
@@ -664,7 +722,10 @@ window.addEventListener("hashchange", () => {
   const v = location.hash.slice(1);
   if (VISTAS.some((x) => x.id === v) && v !== s.vista) irA(v);
 });
-document.addEventListener("visibilitychange", () => { if (!document.hidden && s.datos && !s.datos.actualizacion?.corriendo) cargar().catch(() => {}); });
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden || !s.datos || s.datos.actualizacion?.corriendo) return;
+  try { if (PUBLICA) await window.edicion.refrescar(); await cargar(); } catch { /* sin conexión: queda lo que ya se ve */ }
+});
 
 const inicial = location.hash.slice(1);
 if (VISTAS.some((x) => x.id === inicial)) s.vista = inicial;

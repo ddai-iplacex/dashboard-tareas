@@ -119,11 +119,12 @@ def pasos_efectivos(t: dict, cambios: dict) -> list[dict]:
 
 
 def cambiar_paso(t: dict, cambios: dict, pid: str | None, orden: dict, momento: str) -> str:
-    """Aplica una orden del usuario a un paso (in situ sobre `cambios`) y devuelve su id. Sin `pid`, crea uno.
+    """Aplica una orden del usuario a un paso (in situ sobre `cambios`) y devuelve su id. Crea el paso si no hay `pid`,
+    o si es uno propio que aún no existe (lo creó la página publicada).
     Órdenes: texto (str), hecho, quitado y rechazar (bool; rechazar = "no, falta" ante una sugerencia).
     KeyError si el paso no existe."""
-    if pid is None:
-        pid = PASO_PROPIO + uuid.uuid4().hex[:8]
+    if pid is None or pid.startswith(PASO_PROPIO) and pid not in cambios:
+        pid = pid or PASO_PROPIO + uuid.uuid4().hex[:8]
         cambios[pid] = {"texto": orden["texto"]}
         return pid
     if pid not in cambios:

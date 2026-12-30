@@ -9,7 +9,7 @@ Haces dos revisiones y respondes SOLO con un objeto JSON válido:
 Todos los nombres de personas naturales que aparezcan en cualquier texto: nombre completo, solo nombre de pila, solo apellido, apodo o iniciales con apellido, también dentro de rutas o nombres de archivo.
 - Incluye a cualquier persona: colaboradores, docentes, estudiantes, proveedores o externos. Ante la duda de si una palabra es el nombre de una persona, inclúyela.
 - No incluyas cargos, áreas, unidades, sedes, instituciones, empresas, sistemas ni proyectos, salvo que contengan el nombre de una persona: en ese caso devuelve solo el nombre.
-- «Persona 1», «una persona» y «Yo» ya están anonimizados: no los incluyas.
+- «una persona» y «Yo» ya están anonimizados: no los incluyas.
 
 ## `sensibles`
 Los `id` de los textos que revelan información sensible de una persona concreta, aunque no diga su nombre:
