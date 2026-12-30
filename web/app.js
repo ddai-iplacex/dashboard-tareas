@@ -393,7 +393,7 @@ function panel(t) {
   const meta = [["Pide", t.solicitante && tu(t.solicitante)], ["Responsable", tu(t.responsable)], ["Plazo", t.plazo && fechaCorta(t.plazo)],
     ["Pospuesta hasta", t.pospuesta && fechaCorta(t.posponer_hasta)], ["Proyecto", proyectoCorto(t.proyecto)], ["Prioridad", t.prioridad]]
     .filter(([, v]) => v).map(([k, v]) => `<span>${k}: <b>${esc(v)}</b></span>`).join("");
-  const resolver = `<span class="sep"></span><button class="btn" data-privada="${t.id}" aria-pressed="${!!t.privada}" title="Las privadas no salen en la página web ni en el resumen">${t.privada ? "Quitar privada" : "Hacer privada"}</button><button class="btn" data-exportar="${t.id}">Resolver con omp</button>`;
+  const resolver = `<span class="sep"></span><button class="btn" data-privada="${t.id}" aria-pressed="${!!t.privada}" title="Las privadas no salen en la página web, el resumen ni el plan">${t.privada ? "Quitar privada" : "Hacer privada"}</button><button class="btn" data-exportar="${t.id}">Resolver con omp</button>`;
   const cierreTxt = ab ? "" : t.resolucion || (t.estado_manual ? `La cerraste tú, ${cuando(t.fecha_manual)}.` : "");
   return `<div class="panel">
     ${t.revisar ? `<p class="aviso-revisar">${icono("info")}<span>Hubo actividad nueva después de tu último cambio y la IA ahora la ve como <b>${esc(t.estado_ia)}</b>. Revisa los mensajes y decide.</span></p>` : ""}
@@ -402,7 +402,7 @@ function panel(t) {
       <p class="meta">${meta}</p>
       ${cierreTxt ? `<h3 class="rotulo">Cómo se resolvió</h3><p>${esc(cierreTxt)}</p>` : ""}
       ${consid ? (ab && t.pasos.length ? `<h3 class="rotulo">Cómo aplicarla</h3><ul class="md">${t.pasos.map((p) => `<li>${esc(p.texto)}</li>`).join("")}</ul>` : "") : checklist(t)}
-      ${PUBLICA ? "" : `<h3 class="rotulo"><label for="nota">Mi nota</label></h3>
+      ${PUBLICA ? (t.nota_usuario ? `<h3 class="rotulo">Mi nota</h3><p>${esc(t.nota_usuario)}</p>` : "") : `<h3 class="rotulo"><label for="nota">Mi nota</label></h3>
       <form class="nota" data-nota="${t.id}"><textarea id="nota" data-foco="nota-${t.id}" rows="2" placeholder="Qué hiciste, qué falta, a quién le preguntaste. La IA la lee al actualizar.">${esc(s.borradores[`nota-${t.id}`] ?? t.nota_usuario ?? "")}</textarea><button class="btn btn-sm">Guardar nota</button></form>`}
     </div><div class="fuentes">
       ${t.evidencia?.length ? `<h3 class="rotulo">Evidencia</h3><ul>${t.evidencia.map(fuente).join("")}</ul>` : ""}
@@ -469,14 +469,14 @@ async function enviarAOmp(id) {
 
 /** Panel de la página web publicada: qué sale, dónde está y con qué contraseña. */
 function pintarPagina(p, estado = "", ocupado = false) {
-  const n = `${plural(p.tareas, "tarea abierta", "tareas abiertas")}, ${plural(p.consideraciones, "consideración", "consideraciones")} y ${plural(p.cerradas, "cerrada")} en los últimos 14 días`;
+  const n = `${plural(p.tareas, "tarea abierta", "tareas abiertas")}, ${plural(p.consideraciones, "consideración", "consideraciones")} y ${plural(p.cerradas, "cerrada")}`;
   $("#pagina").innerHTML = `<h2 id="pagina-titulo">Página web</h2>
     <p>${p.activa ? `<b>Publicada ${esc(cuando(p.fecha))}.</b> Se actualiza cada vez que presionas Actualizar.` : "<b>Sin publicar.</b> Es este mismo dashboard, en solo lectura, para abrirlo desde cualquier parte."}</p>
     ${p.activa ? `<dl><dt>Dirección</dt><dd><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url)}</a><button class="btn btn-sm" data-copiar-texto="${esc(p.url)}">Copiar</button></dd>
       <dt>Contraseña</dt><dd><code>${esc(p.clave)}</code><button class="btn btn-sm" data-copiar-texto="${esc(p.clave)}">Copiar</button></dd></dl>` : ""}
     <h3 class="rotulo">Qué sale</h3>
     <p>${p.error ? `<b class="atr">${esc(p.error)}</b>` : `${n}.`} ${p.privadas ? `${plural(p.privadas, "privada")} no ${p.privadas === 1 ? "sale" : "salen"}.` : "No has marcado ninguna como privada: hazlo con «Hacer privada» al desplegarla."}</p>
-    <p>No salen mensajes, enlaces, notas ni nombres de personas: aparecen como «Persona 1», «Persona 2».</p>
+    <p>Sale todo su contenido: resumen, plan, checklist, notas, fuentes y archivos. Solo se ocultan los datos personales: nombres (aparecen como «Persona 1»), correos, teléfonos, RUT y enlaces a chats.</p>
     <h3 class="rotulo">Cómo se protege</h3>
     <p>La dirección es pública, pero los datos van cifrados: sin la contraseña son ilegibles. Quien la tenga verá todo lo publicado. Si llega a quien no debía, cámbiala.</p>
     <div class="pie">${p.activa ? `<button class="btn btn-navy" data-pagina="publicar">Publicar ahora</button><button class="btn" data-pagina="nueva_clave">Cambiar contraseña</button><button class="btn" data-pagina="retirar">Dejar de publicar</button>` : '<button class="btn btn-navy" data-pagina="publicar">Publicar</button>'}<span class="sep"></span><button class="btn btn-quieto" data-acc="cerrar-pagina">Cerrar</button></div>

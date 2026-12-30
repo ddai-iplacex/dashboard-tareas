@@ -157,7 +157,7 @@ def redactar(cfg: Config, tareas: dict, fuentes: dict, hoy: str) -> dict[str, st
             "tareas": [{**_compacta(t), "descripcion": t.get("descripcion", ""),
                         "pasos_pendientes": [p["texto"] for p in t["pasos"] if not p["hecho"]],
                         "pasos_hechos": sum(bool(p["hecho"]) for p in t["pasos"])}
-                       for t in vigentes if t["tipo"] == "tarea" and t["estado"] in ABIERTOS
+                       for t in vigentes if t["tipo"] == "tarea" and t["estado"] in ABIERTOS and not t["privada"]
                        and (t.get("posponer_hasta") or "") <= hoy],
             "eventos": [{"fecha": _hora_local(it.get("fecha")), "titulo": it.get("asunto"),
                          "texto": it.get("texto", "")[:300]}

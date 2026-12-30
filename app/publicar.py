@@ -2,8 +2,8 @@
 
 La página es pública, así que lo que protege los datos es el cifrado (AES-256-GCM con clave derivada por PBKDF2), no la
 pantalla de contraseña. Por eso la contraseña la genera el programa: una corta o adivinable se rompe sin conexión.
-Además, los datos salen sin nombres de personas, contactos, mensajes, enlaces ni notas: se quitan los de remitentes,
-destinatarios y responsables, y una revisión con IA busca los que solo se mencionan en los textos.
+Sale todo el contenido del dashboard, salvo lo marcado como privado. Solo se ocultan los datos personales: nombres de
+remitentes, destinatarios y responsables, los que una revisión con IA encuentra en los textos, contactos y RUT.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import secrets
 import subprocess
 import tempfile
 import unicodedata
-from datetime import timedelta
+from datetime import datetime, timezone
 from pathlib import Path
 
 import win32crypt
@@ -25,7 +25,7 @@ from cryptography.hazmat.primitives.hashes import SHA256
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 import vista
-from comun import DATOS, FUENTES, RAIZ, SYNC, TAREAS, ahora, cargar_config, escribir_json, iso, leer_json
+from comun import DATOS, FUENTES, RAIZ, RESUMEN, SYNC, TAREAS, ahora, cargar_config, escribir_json, iso, leer_json
 from ia import ErrorIA, nombres as nombres_en
 
 ESTADO = DATOS / "publicacion.json"  # existe solo si la publicación está activa
@@ -34,7 +34,6 @@ WEB = RAIZ / "web"
 RAMA = "gh-pages"
 ITERACIONES = 600_000
 ALFABETO = "abcdefghjkmnpqrstuvwxyz23456789"  # sin caracteres que se confundan al dictarla
-DIAS_CERRADAS = 14
 
 
 class ErrorPublicar(RuntimeError):
@@ -51,8 +50,8 @@ INSTITUCIONAL = re.compile(
 SEPARADOR = re.compile(r"\s*[(|/,;)]\s*|\s+[-–]\s+")  # «Nombre (Dirección X)», «Nombre | Área»
 PALABRA = r"(?:[A-ZÁÉÍÓÚÜÑ][a-záéíóúüñ]+|[A-ZÁÉÍÓÚÜÑ]{3,})"
 SECUENCIA = re.compile(rf"(?<![A-Za-zÁ-ú]){PALABRA}(?:[ _-](?:(?:de|del|la|las|los|y) )*{PALABRA})*(?![a-záéíóúüñ])")
-CONTACTO = [(re.compile(r"https?://\S+"), "[enlace]"),
-            (re.compile(r"[\w.%+-]+@[\w-]+(?:\.[\w-]+)+"), "[correo]"),
+URL = re.compile(r"https?://[^\s<>\"')\]\\]+")
+CONTACTO = [(re.compile(r"[\w.%+-]+@[\w-]+(?:\.[\w-]+)+"), "[correo]"),
             (re.compile(r"\b\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]\b"), "[RUT]"),
             (re.compile(r"(?<!\d)(?:\+?56[ -]?)?9[ -]?\d{4}[ -]?\d{4}(?!\d)"), "[teléfono]")]
 
@@ -130,8 +129,14 @@ class Anonimizador:
         cerrar()
         return "".join(salida)
 
+    def enlace_seguro(self, url: str) -> bool:
+        """Un enlace se conserva si no identifica a nadie: ni carpetas personales, ni chats, ni nombres en la ruta."""
+        n = _norm(url)
+        return not re.search(r"/personal/|teams\.|@|%40|orgid|\?", n) and not any(
+            p in self.duenos for p in re.findall(r"[a-z]{4,}", n))
+
     def texto(self, s: str | None) -> str:
-        s = s or ""
+        s = URL.sub(lambda m: m.group() if self.enlace_seguro(m.group()) else "[enlace]", s or "")
         for patron, marca in CONTACTO:
             s = patron.sub(marca, s)
         return SECUENCIA.sub(self._secuencia, s)
@@ -139,7 +144,8 @@ class Anonimizador:
     def restos(self, s: str) -> int:
         """Nombres completos, contactos o RUT que siguen a la vista. Debe ser 0 para publicar."""
         n = _norm(s)
-        return sum(e in n for e in self.etiquetas if len(e.split()) >= 2) + sum(len(p.findall(s)) for p, _ in CONTACTO)
+        return (sum(e in n for e in self.etiquetas if len(e.split()) >= 2) + sum(len(p.findall(s)) for p, _ in CONTACTO)
+                + sum(not self.enlace_seguro(u) for u in URL.findall(s)))
 
 
 def _nombres(fuentes: dict, tareas: dict) -> set[str]:
@@ -151,18 +157,22 @@ def _nombres(fuentes: dict, tareas: dict) -> set[str]:
 # ---------------------------------------------------------------- contenido
 
 COPIADOS = ("id", "folio", "tipo", "estado", "prioridad", "plazo", "proyecto", "condicion", "dias", "pospuesta",
-            "posponer_hasta", "creado", "actualizado", "fecha_manual", "estado_manual", "ultima_actividad")
+            "posponer_hasta", "creado", "actualizado", "fecha_manual", "estado_manual", "estado_ia", "revisar",
+            "ultima_actividad")
 
 
 def _textos(t: dict) -> str:
-    return "\n".join(x for x in (t["titulo"], t.get("descripcion"), t.get("resolucion"), *(p["texto"] for p in t["pasos"]),
-                                 *(r["nombre"] for r in t.get("referencias", []))) if x)
+    return "\n".join(x for x in (
+        t["titulo"], t.get("descripcion"), t.get("resolucion"), t.get("nota_usuario"), *(p["texto"] for p in t["pasos"]),
+        *(x for r in t["origen"] + t["evidencia"] for x in (r.get("titulo"), r.get("descripcion"))),
+        *(x for r in t.get("referencias", []) for x in (r["nombre"], r.get("ubicacion")))) if x)
 
 
-def _revisar_textos(tareas: list[dict], relato: dict | None) -> None:
+def _revisar_textos(tareas: list[dict], relato: dict | None, plan: str) -> None:
     """La IA busca nombres en los textos que aún no ha revisado. Sin revisión no se publica."""
     e = leer_json(NOMBRES, {"nombres": [], "revisados": []})
     textos = [_textos(t) for t in tareas] + (["\n".join(v for k, v in relato.items() if k != "fecha")] if relato else [])
+    textos += [plan] if plan else []
     huella = lambda s: hashlib.sha1(s.encode()).hexdigest()[:16]
     vistos = set(e["revisados"])
     nuevos = [s for s in textos if huella(s) not in vistos]
@@ -176,37 +186,43 @@ def _revisar_textos(tareas: list[dict], relato: dict | None) -> None:
 
 
 def contenido(revisar: bool = True) -> dict:
-    """Lo que ve quien abre la página: el estado del dashboard sin lo privado ni datos personales."""
+    """Lo que ve quien abre la página: todo el dashboard, sin lo privado y con los datos personales ocultos."""
     d = vista.estado_ui(registrar_visita=False, publica=True)
+    # Un resumen o un plan anteriores a la última marca de privada pueden hablar de ella: esperan a reescribirse.
+    relato, plan = d["relato"], d["plan"]
+    if relato and relato["fecha"] < d["privada_desde"]:
+        relato = None
+    if plan and iso(datetime.fromtimestamp(RESUMEN.stat().st_mtime, timezone.utc)) < d["privada_desde"]:
+        plan = ""
     if revisar:
-        _revisar_textos(d["tareas"], d["relato"])
+        _revisar_textos(d["tareas"], relato, plan)
     sync = leer_json(SYNC, {})
     a = Anonimizador(_nombres(leer_json(FUENTES, {}), leer_json(TAREAS, {})) | set(leer_json(NOMBRES, {}).get("nombres", [])),
                      (sync.get("usuario") or {}).get("nombre", ""))
-    corte = iso(ahora() - timedelta(days=DIAS_CERRADAS))
-    mensaje = lambda r: {"tipo": r["tipo"], "fecha": r.get("fecha")}
+    # Los enlaces a correos solo abren en este equipo, y los de Teams llevan identificadores de las personas del chat.
+    mensaje = lambda r: {"tipo": r["tipo"], "fecha": r.get("fecha"), "de": a.quien(r.get("de")),
+                         "titulo": a.texto(r.get("titulo")), "descripcion": a.texto(r.get("descripcion"))}
+
+    def archivo(r: dict) -> dict:
+        ub = r.get("ubicacion") or ""
+        web = r["clase"] == "url" and a.enlace_seguro(ub)
+        return {"nombre": a.texto(r["nombre"]), "ubicacion": ub if web else a.texto(ub), "clase": "url" if web else "texto"}
     tareas = [{
         **{k: t.get(k) for k in COPIADOS},
-        **{k: a.texto(t.get(k)) for k in ("titulo", "descripcion", "resolucion")},
+        **{k: a.texto(t.get(k)) for k in ("titulo", "descripcion", "resolucion", "nota_usuario")},
         "solicitante": a.quien(t.get("solicitante")), "responsable": a.quien(t.get("responsable")),
         "pasos": [{"id": p["id"], "texto": a.texto(p["texto"]), "hecho": bool(p["hecho"]), "sugerido": bool(p["sugerido"])}
                   for p in t["pasos"]],
         "origen": [mensaje(r) for r in t["origen"]], "evidencia": [mensaje(r) for r in t["evidencia"]],
-        "referencias": [{"nombre": a.texto(r["nombre"]), "clase": "texto"} for r in t.get("referencias", [])],
-    } for t in d["tareas"] if t["estado"] in ("pendiente", "esperando")
-        or (t.get("fecha_manual") or t.get("actualizado") or "") >= corte]
-    ids = {t["id"] for t in tareas}
-    relato = d["relato"]
-    # Un relato anterior a la última marca de privada puede hablar de ella: espera a reescribirse.
-    if relato and relato["fecha"] < d["privada_desde"]:
-        relato = None
+        "referencias": [archivo(r) for r in t.get("referencias", [])],
+    } for t in d["tareas"]]
     datos = {
         "hoy": d["hoy"], "yo": "yo", "tareas": tareas, "proyectos": d["proyectos"], "visita_anterior": d["visita_anterior"],
-        "llegadas": [i for i in d["llegadas"] if i in ids], "salidas": [i for i in d["salidas"] if i in ids],
+        "llegadas": d["llegadas"], "salidas": d["salidas"],
         "le_debes": [{**x, "nombre": a.quien(x["nombre"])} for x in d["le_debes"]],
         "te_deben": [{**x, "nombre": a.quien(x["nombre"])} for x in d["te_deben"]],
         "relato": relato and {k: v if k == "fecha" else a.texto(v) for k, v in relato.items()},
-        "plan": "", "publicado": iso(ahora()),
+        "plan": a.texto(plan), "publicado": iso(ahora()),
     }
     if n := a.restos(json.dumps(datos, ensure_ascii=False)):
         raise ErrorPublicar(f"No se publicó: el control encontró {n} dato(s) personal(es) que el filtro no quitó.")
