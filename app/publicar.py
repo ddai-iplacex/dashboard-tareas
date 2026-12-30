@@ -49,7 +49,7 @@ INSTITUCIONAL = re.compile(
     r"\bpersonas\b|estudiant|notific")
 SEPARADOR = re.compile(r"\s*[(|/,;)]\s*|\s+[-–]\s+")  # «Nombre (Dirección X)», «Nombre | Área»
 PALABRA = r"(?:[A-ZÁÉÍÓÚÜÑ][a-záéíóúüñ]+|[A-ZÁÉÍÓÚÜÑ]{3,})"
-SECUENCIA = re.compile(rf"(?<![A-Za-zÁ-ú]){PALABRA}(?:[ _-](?:(?:de|del|la|las|los|y) )*{PALABRA})*(?![a-záéíóúüñ])")
+SECUENCIA = re.compile(rf"(?<![A-Za-zÁ-ú]){PALABRA}(?:[ _-](?:(?:de|del|la|las|los) )*{PALABRA})*(?![a-záéíóúüñ])")
 URL = re.compile(r"https?://[^\s<>\"')\]\\]+")
 CONTACTO = [(re.compile(r"[\w.%+-]+@[\w-]+(?:\.[\w-]+)+"), "[correo]"),
             (re.compile(r"\b\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]\b"), "[RUT]"),
@@ -64,8 +64,13 @@ class Anonimizador:
     """Cambia los nombres de personas conocidas (remitentes, destinatarios, solicitantes y responsables) por
     «Persona N», también cuando aparecen solo con nombre de pila o apellido."""
 
-    def __init__(self, nombres: set[str], yo: str):
+    def __init__(self, nombres: set[str], yo: str, hallados: set[str] = frozenset()):
+        """`hallados`: nombres que la IA encontró en los textos; se buscan tal cual, también en minúscula en una ruta."""
         self.yo = _norm(yo)
+        nombres = nombres | hallados
+        mios = set(self.yo.split())
+        literales = sorted((h for h in hallados if len(h) >= 3 and not set(self._palabras(h)) <= mios), key=len, reverse=True)
+        self.literal = re.compile(rf"(?<![^\W\d_])(?:{'|'.join(map(re.escape, literales))})(?![^\W\d_])") if literales else None
         self.etiquetas: dict[str, str] = {}
         self.duenos: dict[str, set[str]] = {}
         partes = {p for n in nombres for p in self.personas(n) if _norm(p) != self.yo}
@@ -105,14 +110,19 @@ class Anonimizador:
             return self.texto(n)
         return self._registrar(personas[0]) + (f" ({', '.join(areas)})" if areas else "")
 
+    def _etiqueta(self, palabras: list[str]) -> str:
+        """«Persona N» si las palabras apuntan a una sola persona conocida."""
+        duenos = [self.duenos.get(p, set()) for p in palabras]
+        comunes = set.intersection(*duenos) if duenos else set()
+        return next(iter(comunes)) if len(comunes) == 1 else "una persona"
+
     def _secuencia(self, m: re.Match) -> str:
         partes = re.split(rf"({PALABRA})", m.group())
         salida, racha = [], []  # racha: palabras seguidas que son nombres conocidos
 
         def cerrar() -> None:
             if racha:
-                comunes = set.intersection(*(self.duenos[_norm(p)] for p in racha))
-                salida.append(comunes.pop() if len(comunes) == 1 else "una persona")
+                salida.append(self._etiqueta([_norm(p) for p in racha]))
                 racha.clear()
 
         separador = ""
@@ -139,13 +149,15 @@ class Anonimizador:
         s = URL.sub(lambda m: m.group() if self.enlace_seguro(m.group()) else "[enlace]", s or "")
         for patron, marca in CONTACTO:
             s = patron.sub(marca, s)
-        return SECUENCIA.sub(self._secuencia, s)
+        s = SECUENCIA.sub(self._secuencia, s)
+        return self.literal.sub(lambda m: self._etiqueta(self._palabras(m.group())), s) if self.literal else s
 
     def restos(self, s: str) -> int:
         """Nombres completos, contactos o RUT que siguen a la vista. Debe ser 0 para publicar."""
         n = _norm(s)
         return (sum(e in n for e in self.etiquetas if len(e.split()) >= 2) + sum(len(p.findall(s)) for p, _ in CONTACTO)
-                + sum(not self.enlace_seguro(u) for u in URL.findall(s)))
+                + sum(not self.enlace_seguro(u) for u in URL.findall(s))
+                + (len(self.literal.findall(s)) if self.literal else 0))
 
 
 def _nombres(fuentes: dict, tareas: dict) -> set[str]:
@@ -197,8 +209,8 @@ def contenido(revisar: bool = True) -> dict:
     if revisar:
         _revisar_textos(d["tareas"], relato, plan)
     sync = leer_json(SYNC, {})
-    a = Anonimizador(_nombres(leer_json(FUENTES, {}), leer_json(TAREAS, {})) | set(leer_json(NOMBRES, {}).get("nombres", [])),
-                     (sync.get("usuario") or {}).get("nombre", ""))
+    a = Anonimizador(_nombres(leer_json(FUENTES, {}), leer_json(TAREAS, {})), (sync.get("usuario") or {}).get("nombre", ""),
+                     set(leer_json(NOMBRES, {}).get("nombres", [])))
     # Los enlaces a correos solo abren en este equipo, y los de Teams llevan identificadores de las personas del chat.
     mensaje = lambda r: {"tipo": r["tipo"], "fecha": r.get("fecha"), "de": a.quien(r.get("de")),
                          "titulo": a.texto(r.get("titulo")), "descripcion": a.texto(r.get("descripcion"))}
