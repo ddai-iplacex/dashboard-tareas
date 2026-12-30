@@ -186,12 +186,28 @@ i[data-c=esperando]{background:var(--parte)}
 .fuentes li small{display:block;overflow-wrap:anywhere}
 .fuentes li p{font-size:14px;margin-top:3px}
 .fuentes .btn{margin-top:8px}
-.export{margin-top:21px;padding:13px;background:var(--sel);display:flex;flex-wrap:wrap;gap:8px}
-.export p,.export code{flex:1 0 100%}
-.export code{font:13px/1.5 Consolas,monospace;padding:8px 12px;border:1px solid var(--linea);background:var(--fondo);overflow-x:auto;white-space:nowrap;width:0}
+.export{margin-top:21px;padding:13px;border:2px solid var(--navy);background:var(--fondo);display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.export p,.export small{flex:1 0 100%;max-width:none}
+.export label{font-weight:600;font-size:14px}
+.export select{flex:1;min-width:0;min-height:38px;padding:0 8px;border:1px solid var(--linea);border-radius:8px;background:var(--fondo);color:inherit;font:inherit;font-size:14px}
 .pie{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:21px;padding-top:21px;border-top:1px solid var(--linea)}
 .pie .sep{flex:1}
 .pie label{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--tenue);margin-left:8px}
+
+/* Resumen narrado */
+.relato{margin-bottom:34px;padding:21px;background:var(--sel);border-top:2px solid var(--accion)}
+.relato summary{display:grid;grid-template-columns:minmax(0,1fr) 21px;gap:13px;cursor:pointer;list-style:none}
+.relato summary::-webkit-details-marker{display:none}
+.relato h2{font:700 17px/1.4 Montserrat,Arial,sans-serif;color:var(--titulo);max-width:62ch;text-wrap:balance}
+.relato .chev{margin-top:3px}
+.relato[open] .chev svg{transform:rotate(180deg)}
+.relato section{display:grid;grid-template-columns:128px minmax(0,1fr);gap:13px;margin-top:13px}
+.relato h3{font:700 13px/1.75 Montserrat,Arial,sans-serif;color:var(--vinculo)}
+.relato p{max-width:68ch}
+.relato-pie{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 21px;margin:13px 0 0 141px}
+.cita{white-space:nowrap}
+.cita button{padding:0;border:0;background:none;font-weight:600;font-size:13px;color:var(--vinculo);cursor:pointer}
+.cita button:hover{text-decoration:underline}
 
 /* Cambios y plan */
 .cambios{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 34px;margin-top:34px}
@@ -284,7 +300,10 @@ i[data-c=esperando]{background:var(--parte)}
   .item.consideracion .fila{grid-template-columns:minmax(0,1fr) 21px}
   .item.consideracion .fila .c4{grid-column:1}
   .item.consideracion .fila .chev{grid-column:2}
-  .columnas,.cambios{grid-template-columns:minmax(0,1fr)}
+  .columnas,.cambios,.relato section{grid-template-columns:minmax(0,1fr)}
+  .relato section{gap:3px}
+  .relato-pie{margin-left:0}
+  .export select{flex-basis:100%}
 }
 @media (pointer:coarse){
   .btn,.btn-sm,.riel a,.aviso,input:not([type=checkbox]){min-height:44px}

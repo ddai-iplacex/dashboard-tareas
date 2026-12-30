@@ -21,6 +21,7 @@ TAREAS = DATOS / "tareas.json"        # pendientes generados por la IA (solo esc
 MANUAL = DATOS / "manual.json"        # cambios del usuario (solo escribe el dashboard)
 SYNC = DATOS / "sync.json"            # marca de la última sincronización y errores por fuente
 RESUMEN = DATOS / "resumen.md"        # plan "qué hacer hoy"
+RELATO = DATOS / "relato.json"        # resumen narrado: realizado, por realizar y pendiente
 BLOQUEO = DATOS / "actualizando.lock"
 
 DATOS.mkdir(exist_ok=True)

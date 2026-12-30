@@ -9,24 +9,26 @@ import argparse
 import os
 import sys
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Callable
 
 import pythoncom
 from playwright.sync_api import Error as ErrorPlaywright
 
-from comun import (BLOQUEO, FUENTES, MANUAL, RESUMEN, SYNC, TAREAS, Config, ahora, cargar_config,
+from comun import (BLOQUEO, FUENTES, MANUAL, RELATO, RESUMEN, SYNC, TAREAS, Config, ahora, cargar_config,
                    escribir_json, iso, leer_json, parse_iso)
 from estado import ABIERTOS, efectiva, fusionar
-from ia import ErrorIA, extraer, proponer_pasos, resumir
+from ia import ErrorIA, extraer, proponer_pasos, relatar, resumir
 import outlook_local
 import teams_web
+from vista import condicion
 
 FUENTES_INCREMENTALES = ("Correo recibido", "Correo enviado", "Teams")
 
 MAX_MSGS_BLOQUE = 80   # un chat largo se divide en bloques consecutivos del mismo hilo
 CONTEXTO = 5           # mensajes ya procesados que se incluyen antes de los nuevos
 MAX_SIN_PASOS = 20     # tareas sin checklist que se completan por actualización
+DIAS_REALIZADO = 14    # lo cerrado en este plazo entra en el relato
 
 
 def log(msg: str) -> None:
@@ -91,6 +93,88 @@ def _lotes(cfg: Config, fuentes: dict, hilos: set[str]) -> list[list[dict]]:
     return lotes
 
 
+def _datos_relato(vigentes: list[dict], manual: dict, hoy: str) -> dict:
+    """Tareas agrupadas en los tres actos del relato, con las cifras ya calculadas: la IA narra, no cuenta."""
+    dia = date.fromisoformat(hoy)
+    corte = (dia - timedelta(days=DIAS_REALIZADO)).isoformat()
+    actos: dict[str, list[dict]] = {"realizado": [], "por_realizar": [], "pendiente": []}
+    for t in vigentes:
+        if t["tipo"] != "tarea" or t["estado"] == "descartado" or (t.get("posponer_hasta") or "") > hoy:
+            continue
+        # Sin solicitante ni responsable: el relato no nombra personas.
+        d = {"folio": f"P-{t['folio']:03d}", **{k: t[k] for k in ("titulo", "descripcion", "proyecto", "prioridad", "plazo")
+                                               if t.get(k)}}
+        if t["estado"] == "resuelto":
+            cierre = (manual.get(t["id"], {}).get("fecha") if manual.get(t["id"], {}).get("estado") else None) \
+                or max((r.get("fecha") or "" for r in t["evidencia"]), default="") or t["actualizado"]
+            if cierre[:10] >= corte:
+                actos["realizado"].append({**d, "cerrada": cierre[:10], "como": t.get("resolucion") or "La cerraste tú."})
+            continue
+        d |= {"pasos_hechos": [p["texto"] for p in t["pasos"] if p["hecho"]],
+              "pasos_pendientes": [p["texto"] for p in t["pasos"] if not p["hecho"]]}
+        cond, dias = condicion(t, dia)
+        if cond == "esperando":
+            desde = max((r.get("fecha") or "" for r in t["origen"]), default="") or t["creado"]
+            actos["pendiente"].append({**d, "esperando_desde": desde[:10]})
+        elif cond == "atrasado":
+            actos["pendiente"].append({**d, "dias_atraso": -dias})
+        else:
+            actos["por_realizar"].append(d)
+    actos["por_realizar"].sort(key=lambda d: d.get("plazo") or "9")
+    abiertas = actos["por_realizar"] + actos["pendiente"]
+    pronto = (dia + timedelta(days=7)).isoformat()
+    return {"hoy": hoy, "cifras": {
+        f"cerradas_ultimos_{DIAS_REALIZADO}_dias": len(actos["realizado"]),
+        "por_realizar": len(actos["por_realizar"]),
+        "por_realizar_que_vencen_en_7_dias": sum((d.get("plazo") or "9") <= pronto for d in actos["por_realizar"]),
+        "por_realizar_sin_plazo": sum("plazo" not in d for d in actos["por_realizar"]),
+        "atrasadas": sum("dias_atraso" in d for d in actos["pendiente"]),
+        "esperando_a_otros": sum("esperando_desde" in d for d in actos["pendiente"]),
+        "pasos_hechos_en_abiertas": sum(len(d["pasos_hechos"]) for d in abiertas),
+        "pasos_pendientes_en_abiertas": sum(len(d["pasos_pendientes"]) for d in abiertas),
+    }, **actos}
+
+
+def _textos_al_dia() -> bool:
+    """El plan y el relato son de hoy y posteriores al último cambio del usuario."""
+    if not (RESUMEN.exists() and RELATO.exists()):
+        return False
+    escrito = RELATO.stat().st_mtime
+    return date.fromtimestamp(escrito) == date.today() and (not MANUAL.exists() or MANUAL.stat().st_mtime <= escrito)
+
+
+def redactar(cfg: Config, tareas: dict, fuentes: dict, hoy: str) -> dict[str, str]:
+    """Rehace el plan del día y el relato. Si uno falla, se conserva el anterior."""
+    errores: dict[str, str] = {}
+    manual = leer_json(MANUAL, {})  # se relee: el usuario pudo marcar pasos durante la actualización
+    vigentes = [efectiva(t, manual) for t in tareas.values()]
+    limite = (ahora() + timedelta(days=cfg.dias_calendario_futuro)).isoformat()
+    log("IA: preparando el plan del día…")
+    try:
+        RESUMEN.write_text(resumir(cfg, {
+            "hoy": hoy,
+            "tareas": [{**_compacta(t), "descripcion": t.get("descripcion", ""),
+                        "pasos_pendientes": [p["texto"] for p in t["pasos"] if not p["hecho"]],
+                        "pasos_hechos": sum(bool(p["hecho"]) for p in t["pasos"])}
+                       for t in vigentes if t["tipo"] == "tarea" and t["estado"] in ABIERTOS
+                       and (t.get("posponer_hasta") or "") <= hoy],
+            "eventos": [{"fecha": _hora_local(it.get("fecha")), "titulo": it.get("asunto"),
+                         "texto": it.get("texto", "")[:300]}
+                        for it in fuentes.values()
+                        if it["tipo"] == "evento" and hoy <= (it.get("fecha") or "") <= limite],
+        }), encoding="utf-8")
+    except ErrorIA as e:
+        errores["IA plan"] = str(e)
+        log(f"  ✗ {e}")
+    log("IA: escribiendo el resumen…")
+    try:
+        escribir_json(RELATO, {"fecha": iso(ahora()), **relatar(cfg, _datos_relato(vigentes, manual, hoy))})
+    except ErrorIA as e:
+        errores["IA resumen"] = str(e)
+        log(f"  ✗ {e}")
+    return errores
+
+
 def procesar(cfg: Config, yo: dict, log=log) -> dict[str, str]:
     """Envía a la IA los hilos con mensajes no procesados, fusiona el resultado y rehace el resumen."""
     errores: dict[str, str] = {}
@@ -147,27 +231,8 @@ def procesar(cfg: Config, yo: dict, log=log) -> dict[str, str]:
             errores["IA pasos"] = str(e)
             log(f"  ✗ {e}")
 
-    if cambios or not RESUMEN.exists():
-        log("IA: preparando el plan del día…")
-        vigentes = [efectiva(t, manual) for t in tareas.values()]
-        limite = (ahora() + timedelta(days=cfg.dias_calendario_futuro)).isoformat()
-        datos = {
-            "hoy": hoy,
-            "tareas": [{**_compacta(t), "descripcion": t.get("descripcion", ""),
-                        "pasos_pendientes": [p["texto"] for p in t["pasos"] if not p["hecho"]],
-                        "pasos_hechos": sum(bool(p["hecho"]) for p in t["pasos"])}
-                       for t in vigentes if t["tipo"] == "tarea" and t["estado"] in ABIERTOS
-                       and (t.get("posponer_hasta") or "") <= hoy],
-            "eventos": [{"fecha": _hora_local(it.get("fecha")), "titulo": it.get("asunto"),
-                         "texto": it.get("texto", "")[:300]}
-                        for it in fuentes.values()
-                        if it["tipo"] == "evento" and hoy <= (it.get("fecha") or "") <= limite],
-        }
-        try:
-            RESUMEN.write_text(resumir(cfg, datos), encoding="utf-8")
-        except ErrorIA as e:
-            errores["IA resumen"] = str(e)
-            log(f"  ✗ {e}")
+    if cambios or not _textos_al_dia():
+        errores |= redactar(cfg, tareas, fuentes, hoy)
     return errores
 
 

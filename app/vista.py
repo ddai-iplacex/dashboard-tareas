@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from comun import DATOS, MANUAL, RESUMEN, SYNC, TAREAS, ahora, cargar_config, escribir_json, iso, leer_json, parse_iso
+from comun import DATOS, MANUAL, RELATO, RESUMEN, SYNC, TAREAS, ahora, cargar_config, escribir_json, iso, leer_json, parse_iso
 from estado import ABIERTOS, efectiva
 
 VISITA = DATOS / "visita.json"
@@ -12,7 +12,7 @@ NUEVA_VISITA = timedelta(minutes=30)  # volver después de este rato cuenta como
 DIAS_PRONTO = 3
 
 
-def _condicion(t: dict, hoy: date) -> tuple[str, int | None]:
+def condicion(t: dict, hoy: date) -> tuple[str, int | None]:
     """(condición, días). Días negativos = atraso."""
     if t["estado"] in ("resuelto", "descartado"):
         return t["estado"], None
@@ -55,7 +55,7 @@ def estado_ui(registrar_visita: bool) -> dict:
     for t in leer_json(TAREAS, {}).values():
         e = efectiva(t, manual)
         e["estado_ia"] = t["estado"]
-        e["condicion"], e["dias"] = _condicion(e, hoy)
+        e["condicion"], e["dias"] = condicion(e, hoy)
         e["fecha_manual"] = manual.get(t["id"], {}).get("fecha")
         e["estado_manual"] = manual.get(t["id"], {}).get("estado")
         e["pospuesta"] = bool(e.get("posponer_hasta") and e["posponer_hasta"] > hoy.isoformat())
@@ -114,5 +114,6 @@ def estado_ui(registrar_visita: bool) -> dict:
         "te_deben": sorted(te_deben.values(), key=lambda d: d["desde"] or ""),
         "proyectos": proyectos,
         "plan": RESUMEN.read_text(encoding="utf-8") if RESUMEN.exists() else "",
+        "relato": leer_json(RELATO, None),
         "sync": {"fin": sync.get("fin"), "errores": sync.get("errores", {})},
     }

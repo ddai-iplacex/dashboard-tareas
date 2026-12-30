@@ -55,6 +55,7 @@ Lists share one grid: date, title with folio and next step, progress, status. Ro
 - **Checkbox and progress squares.** Done: filled navy. Looks done: navy tint with dashed blue border. Missing: empty with navy border. The brand's states *sí · en parte · falta*.
 - **Status.** Word plus square; form changes too: filled, tinted, dashed (no deadline), line (discarded).
 - **Suggestion.** Under a step the AI thinks is done: what the message shows, "Sí, está hecho", "No, falta" and the link to the message. The AI never ticks a step.
+- **Narrated summary.** Tinted block with a blue top rule at the start of Hoy: the conclusion as headline, then three acts with their label on the left. Folios are links to the task. Collapsible down to the headline; the choice is remembered.
 - **Completion.** When the last step is ticked, a navy outlined box offers "Cerrar tarea".
 - **Buttons.** Navy outline by default; one blue primary in the header; solid navy only to close a completed task. 8px radius. Tables, panels and squares have no radius.
 - **Toast.** Every reversible action offers "Deshacer".

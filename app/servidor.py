@@ -17,12 +17,13 @@ from pathlib import Path
 
 import pythoncom
 
-from comun import APP, DATOS, FUENTES, MANUAL, RAIZ, TAREAS, ahora, cargar_config, escribir_json, iso, leer_json
-from estado import ESTADOS, cambiar_paso, efectiva
+from comun import APP, DATOS, FUENTES, MANUAL, RAIZ, RELATO, TAREAS, ahora, cargar_config, escribir_json, iso, leer_json
+from estado import ABIERTOS, ESTADOS, cambiar_paso, efectiva
 import acceso
 import exportar
 import outlook_local
 import teams_web
+import tern
 import vista
 
 PUERTO = 8601
@@ -33,6 +34,7 @@ ENTRY_ID = re.compile(r"^[0-9A-F]{20,400}$")
 FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 MAX_PASO = 300
 COOKIE = "pendientes_sesion"
+GENERAL = "resumen"  # id de exportación del resumen general, en vez del de una tarea
 
 _proceso: subprocess.Popen | None = None
 _bloqueo_manual = threading.Lock()
@@ -59,6 +61,25 @@ def _guardar_paso(tid: str, pid: str | None, orden: dict) -> dict:
 def _tarea(tid: str) -> dict | None:
     t = leer_json(TAREAS, {}).get(tid)
     return efectiva(t, leer_json(MANUAL, {})) if t else None
+
+
+def _exportar(tid: str) -> tuple[Path, Path, str] | None:
+    """(archivo, carpeta de trabajo, texto) del prompt de una tarea o del resumen general."""
+    cfg = cargar_config()
+    if tid == GENERAL:
+        relato = leer_json(RELATO, None)
+        if not relato:
+            return None
+        manual, hoy = leer_json(MANUAL, {}), ahora().astimezone().date().isoformat()
+        abiertas = [t for t in (efectiva(t, manual) for t in leer_json(TAREAS, {}).values())
+                    if t["tipo"] == "tarea" and t["estado"] in ABIERTOS and (t.get("posponer_hasta") or "") <= hoy]
+        texto = exportar.prompt_general(relato, abiertas, cfg)
+        return exportar.guardar(GENERAL, "general", texto), cfg.carpeta_proyectos, texto
+    t = _tarea(tid)
+    if not t:
+        return None
+    texto = exportar.prompt(t, leer_json(FUENTES, {}), cfg)
+    return exportar.guardar(tid, t["titulo"], texto), exportar.carpeta_trabajo(t, cfg), texto
 
 
 def _actualizacion() -> dict:
@@ -190,18 +211,18 @@ class Manejador(BaseHTTPRequestHandler):
                 return self._error(404, "Paso no encontrado")
 
         if m := re.fullmatch(r"/api/exportar/([\w-]+)", ruta):
-            t = _tarea(m.group(1))
-            if not t:
-                return self._error(404, "Pendiente no encontrado")
+            exp = _exportar(m.group(1))
+            if not exp:
+                return self._error(404, "No hay nada que exportar")
+            archivo, carpeta, texto = exp
             cfg = cargar_config()
-            archivo = exportar.guardar(t, exportar.prompt(t, leer_json(FUENTES, {}), cfg))
-            carpeta = exportar.carpeta_trabajo(t, cfg)
-            if cuerpo.get("abrir_omp"):
+            if sesion := cuerpo.get("sesion"):
                 try:
-                    exportar.abrir_en_omp(archivo, carpeta, cfg)
-                except FileNotFoundError as e:
-                    return self._error(500, str(e))
-            return self._json({"ruta": str(archivo), "comando": exportar.comando(archivo, carpeta, cfg)})
+                    return self._json({"enviado": exportar.entregar(str(sesion), archivo, carpeta, cfg)})
+                except tern.ErrorTern as e:
+                    return self._error(409, str(e))
+            return self._json({"ruta": str(archivo), "prompt": texto, "comando": exportar.comando(archivo, carpeta, cfg),
+                               "sesiones": tern.sesiones()})
 
         if ruta == "/api/abrir":
             tipo, valor = cuerpo.get("tipo"), str(cuerpo.get("valor", ""))

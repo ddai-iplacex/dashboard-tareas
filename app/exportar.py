@@ -1,13 +1,13 @@
-"""Exporta un pendiente como prompt .md para resolverlo de principio a fin en una sesión de omp."""
+"""Exporta un pendiente, o el resumen general, como prompt .md para resolverlo en una sesión de omp."""
 from __future__ import annotations
 
 import re
 import shutil
-import subprocess
 import unicodedata
 from datetime import datetime
 from pathlib import Path
 
+import tern
 from comun import APP, RAIZ, Config, parse_iso
 
 EXPORTES = RAIZ / "exportes"
@@ -54,8 +54,96 @@ def carpeta_trabajo(t: dict, cfg: Config) -> Path:
     return p if p.is_dir() else cfg.carpeta_proyectos
 
 
-def prompt(t: dict, fuentes: dict, cfg: Config) -> str:
+def _checklist(t: dict) -> str:
+    return "\n".join(f"- [{'x' if p['hecho'] else ' '}] {p['texto']}" for p in t["pasos"])
+
+
+def _herramientas() -> str:
     python = RAIZ / ".venv" / "Scripts" / "python.exe"
+    return f"""## Herramientas
+
+**Leer un correo completo y su lista de adjuntos** (Outlook clásico, por COM; reemplaza el EntryID):
+
+```powershell
+& "{python}" -c "import sys; sys.stdout.reconfigure(encoding='utf-8'); sys.path.insert(0, r'{APP}'); import outlook_local; m = outlook_local._mapi().GetItemFromID('ENTRYID'); print(m.Subject); print(m.Body); print([m.Attachments.Item(i).FileName for i in range(1, m.Attachments.Count + 1)])"
+```
+
+**Guardar un adjunto** en la carpeta del proyecto: igual que arriba, con `m.Attachments.Item(N).SaveAsFile(r'RUTA\\nombre.ext')`.
+
+**Abrir un correo en Outlook** para que yo lo vea: `outlook_local.abrir('ENTRYID')`.
+"""
+
+
+REGLAS = """## Reglas
+
+- No envíes correos ni mensajes, y no muevas ni borres correos ni archivos: yo envío y confirmo.
+- Privacidad: no copies datos personales o sensibles de estudiantes, docentes o colaboradores fuera de los archivos institucionales, no los subas a servicios externos y no los incluyas en tus respuestas más allá de lo necesario.
+- Trabaja tú, sin delegar en subagentes: pueden usar modelos de otro proveedor y este contenido es institucional.
+- Si algo es ambiguo, elige la interpretación más conservadora y dilo.
+- Responde en español.
+"""
+
+
+def _origen_breve(r: dict) -> str:
+    enlace = r.get("enlace") or ""
+    ref = f"EntryID `{enlace.removeprefix('outlook:')}`" if enlace.startswith("outlook:") else enlace
+    return f"{NOMBRE_TIPO.get(r['tipo'], r['tipo'])} · {r.get('titulo', '')} · {_fecha(r.get('fecha'))}" + (f" · {ref}" if ref else "")
+
+
+def prompt_general(relato: dict, tareas: list[dict], cfg: Config) -> str:
+    """Prompt para resolver el conjunto: el relato del dashboard y todas las tareas abiertas, sin los mensajes completos."""
+    abiertas = sorted(tareas, key=lambda t: (t["estado"] == "esperando", t.get("plazo") or "9", t["prioridad"] != "alta"))
+    fichas = []
+    for t in abiertas:
+        datos = [("Estado", t["estado"]), ("Plazo", t.get("plazo")), ("Prioridad", t["prioridad"]), ("Proyecto", t["proyecto"]),
+                 ("Lo pide", t.get("solicitante")), ("Responsable", t.get("responsable")), ("Mi nota", t.get("nota_usuario"))]
+        partes = [f"### P-{t['folio']:03d} · {t['titulo']}", " · ".join(f"**{k}:** {v}" for k, v in datos if v),
+                  t.get("descripcion", ""), _checklist(t)]
+        if t["origen"]:
+            partes.append("Mensajes: " + "; ".join(_origen_breve(r) for r in t["origen"][-3:]))
+        if t.get("referencias"):
+            partes.append("Archivos: " + "; ".join(f"{r['nombre']} ({_ubicacion(r.get('ubicacion', ''), cfg)})" for r in t["referencias"]))
+        fichas.append("\n\n".join(p for p in partes if p))
+    return f"""# Resolver mis pendientes, a partir del resumen general
+
+> Exportado desde el Dashboard de Pendientes el {datetime.now().strftime('%d-%m-%Y %H:%M')} · {len(abiertas)} tareas abiertas
+
+## Tu objetivo
+
+Ayúdame a **resolver la situación que describe este resumen**, no solo a ordenarla: destrabar lo pendiente, sacar lo que vence y dejar cada tarea cerrada o con su próximo paso hecho. Trabajas en mi PC: puedes leer y crear archivos en mis carpetas de proyecto y leer mis correos de Outlook con las herramientas de abajo.
+
+## El resumen
+
+**{relato['titular']}**
+
+**Lo realizado.** {relato['realizado']}
+
+**Lo que sigue.** {relato['por_realizar']}
+
+**Lo pendiente.** {relato['pendiente']}
+
+## Cómo trabajar
+
+1. **Diagnostica:** en máximo 10 líneas, dime qué tareas destraban a otras, cuáles puedes resolver ahora con lo que hay en mis carpetas y correos, y cuáles dependen de alguien más.
+2. **Propón el orden** en una tabla (folio, qué harás, entregable, qué necesitas de mí) y espera mi OK.
+3. **Resuelve de a una tarea.** Antes de cada una lee sus mensajes completos con Outlook; abajo solo está el extracto. Nunca sobrescribas archivos originales: crea versiones nuevas (sufijo `_v2` o la fecha) en la carpeta del proyecto. Verifica cifras y fórmulas.
+4. **Redacta** los correos o mensajes que hagan falta: respuestas a quien pidió algo y recordatorios a quien me debe una respuesta, listos para copiar.
+5. **Cierra** con una tabla: folio, qué quedó hecho, archivo o texto entregado, pasos que debo marcar en el dashboard y si corresponde **Cerrar tarea** o **Esperando a otro**.
+
+## Tareas abiertas
+
+Lo marcado con `[x]` ya está hecho.
+
+{chr(10).join(f + chr(10) for f in fichas)}
+## Dónde trabajar
+
+- Raíz de todos los proyectos: `{cfg.carpeta_proyectos}`. Cada proyecto es una subcarpeta con su nombre.
+
+{_herramientas()}
+{REGLAS}"""
+
+
+def prompt(t: dict, fuentes: dict, cfg: Config) -> str:
     carpeta = carpeta_trabajo(t, cfg)
     es_tarea = t["tipo"] == "tarea"
     citados = {r["item_id"]: r.get("descripcion", "") for r in t.get("origen", []) + t.get("evidencia", [])}
@@ -85,7 +173,7 @@ def prompt(t: dict, fuentes: dict, cfg: Config) -> str:
         w(f"**Mi nota:** {t['nota_usuario']}\n")
     if t.get("pasos"):
         w("### Checklist del dashboard (lo marcado ya está hecho; el resto es un punto de partida, no definitivo)\n")
-        w("\n".join(f"- [{'x' if p['hecho'] else ' '}] {p['texto']}" for p in t["pasos"]) + "\n")
+        w(_checklist(t) + "\n")
 
     w("## Mensajes de origen\n")
     w("Mensajes que originan el pendiente (⭐) y su contexto inmediato. Los textos largos están recortados "
@@ -118,14 +206,7 @@ def prompt(t: dict, fuentes: dict, cfg: Config) -> str:
     w(f"- Raíz de todos los proyectos: `{cfg.carpeta_proyectos}`")
     w("- Busca primero en estas carpetas los archivos mencionados (por nombre parecido y fecha reciente).\n")
 
-    w("## Herramientas\n")
-    w("**Leer un correo completo y su lista de adjuntos** (Outlook clásico, por COM; reemplaza el EntryID):\n")
-    w(f"```powershell\n& \"{python}\" -c \"import sys; sys.stdout.reconfigure(encoding='utf-8'); "
-      f"sys.path.insert(0, r'{APP}'); import outlook_local; m = outlook_local._mapi().GetItemFromID('ENTRYID'); "
-      f"print(m.Subject); print(m.Body); print([m.Attachments.Item(i).FileName for i in range(1, m.Attachments.Count + 1)])\"\n```\n")
-    w("**Guardar un adjunto** en la carpeta del proyecto: igual que arriba, con "
-      "`m.Attachments.Item(N).SaveAsFile(r'RUTA\\nombre.ext')`.\n")
-    w("**Abrir un correo en Outlook** para que yo lo vea: `outlook_local.abrir('ENTRYID')`.\n")
+    w(_herramientas())
     w("**Teams:** el texto de los mensajes ya está arriba; los enlaces abren la conversación en Teams.\n")
 
     w("## Cómo trabajar\n")
@@ -138,13 +219,7 @@ def prompt(t: dict, fuentes: dict, cfg: Config) -> str:
     w("5. **Cierra:** entrega un checklist de lo hecho, la ruta de cada archivo creado y una nota de 1 o 2 líneas "
       "para pegar en el dashboard. Dime si corresponde marcarlo como **Hecho** o **Esperando a otro**.\n")
 
-    w("## Reglas\n")
-    w("- No envíes correos ni mensajes, y no muevas ni borres correos ni archivos: yo envío y confirmo.")
-    w("- Privacidad: no copies datos personales o sensibles de estudiantes, docentes o colaboradores fuera de los "
-      "archivos institucionales, no los subas a servicios externos y no los incluyas en tus respuestas más allá de "
-      "lo necesario.")
-    w("- Si algo es ambiguo, elige la interpretación más conservadora y dilo.")
-    w("- Responde en español.\n")
+    w(REGLAS)
 
     w("## Terminado cuando\n")
     if es_tarea:
@@ -157,9 +232,9 @@ def prompt(t: dict, fuentes: dict, cfg: Config) -> str:
     return "\n".join(L) + "\n"
 
 
-def guardar(t: dict, texto: str) -> Path:
+def guardar(nombre: str, titulo: str, texto: str) -> Path:
     EXPORTES.mkdir(exist_ok=True)
-    ruta = EXPORTES / f"{t['id']}-{_slug(t['titulo'])}.md"
+    ruta = EXPORTES / f"{nombre}-{_slug(titulo)}.md"
     ruta.write_text(texto, encoding="utf-8")
     return ruta
 
@@ -173,9 +248,12 @@ def comando(ruta: Path, carpeta: Path, cfg: Config) -> str:
     return f'cd "{carpeta}"; omp {" ".join(_modelos(cfg))} "@{ruta}"'
 
 
-def abrir_en_omp(ruta: Path, carpeta: Path, cfg: Config) -> None:
-    """Abre una consola nueva con omp en la carpeta del proyecto y el prompt adjunto como primer mensaje."""
+def entregar(sesion: str, ruta: Path, carpeta: Path, cfg: Config) -> str:
+    """Lleva el prompt a una sesión de omp abierta en Tern, o a una nueva. Devuelve el nombre del destino."""
+    if sesion != tern.NUEVA:
+        return tern.enviar(sesion, ruta)
     omp = shutil.which("omp")
     if not omp:
-        raise FileNotFoundError("No se encontró omp en el PATH.")
-    subprocess.Popen([omp, *_modelos(cfg), f"@{ruta}"], cwd=carpeta, creationflags=subprocess.CREATE_NEW_CONSOLE)
+        raise tern.ErrorTern("No se encontró omp en el PATH.")
+    tern.abrir_nueva([omp, *_modelos(cfg), f"@{ruta}"], carpeta)
+    return "una sesión nueva"

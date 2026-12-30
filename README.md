@@ -25,6 +25,14 @@ cd "$env:LOCALAPPDATA\DashboardPendientes"
 
 Abre **Mis pendientes** y presiona **Actualizar**. La primera carga revisa 30 días (unos 20 minutos); las siguientes, segundos. Ajustes en `config.toml` (proyectos, días de historial, exclusiones, modelo de IA).
 
+### Resumen
+
+**Hoy** abre con un resumen narrado: lo realizado en los últimos 14 días, lo que sigue y lo pendiente (atrasos y respuestas que esperas de otros). Cada afirmación cita el folio de la tarea; haz clic para abrirla. Se reescribe al actualizar si hubo mensajes nuevos, si marcaste algo o si cambió el día.
+
+### Resolver con omp
+
+Cada tarea, y también el resumen general, tiene un botón **Resolver con omp** que prepara un prompt con todo el contexto. La primera vez eliges a cuál de tus sesiones de omp abiertas en **Tern** enviarlo; después el botón va directo a esa mientras siga disponible. Solo se ofrecen sesiones de este equipo, libres y con modelo de Anthropic. También puedes abrir una sesión nueva o usar **Copiar prompt** para pegarlo donde quieras.
+
 ### Contraseña
 
 El dashboard la pide al abrirlo y otra vez cuando cierras el navegador o la app. Cada computador tiene la suya: se guarda cifrada en `datos/`, nunca en el repositorio. Para cambiarla, o si la olvidaste, ejecuta `cambiar_clave.bat`. Evita que otra persona abra el dashboard en tu equipo; no cifra los archivos de `datos/`, que dependen de tu sesión de Windows.

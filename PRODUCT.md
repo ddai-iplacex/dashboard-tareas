@@ -29,7 +29,8 @@ It reads the user's own Outlook and Teams locally, with no admin permissions, an
 - Projects map to OneDrive folders: "1. Información General", "2. Desarrollo Institucional", "3. Análisis", "4. Gestión de Dirección", plus "Sin clasificar".
 - Item kinds: tarea (task) and consideración (a decision, criterion or fact to remember). States: pendiente, esperando (waiting on someone else), resuelto, descartado. Priority: alta, media, baja. Optional deadline (plazo).
 - Checklist: every task has steps proposed by the AI. The user ticks, edits, adds and removes them; when a message proves a step was done, the AI suggests it with that message and the user confirms or rejects. Ticking the last one offers to close the task. A consideración has a single box, "Revisada".
-- User actions: close, waiting, discard, reopen, postpone to a date, add a note (the AI reads it on the next update), open the source in Outlook or Teams, open a project folder, export the item as a Markdown prompt for omp or open it directly in omp.
+- Narrated summary: opens "Hoy" with a headline and three acts (done in the last 14 days, what comes next, what is stuck). Serious storytelling with evidence: figures are computed by the program, every claim cites a task folio, an unknown folio invalidates the text, and people are never named.
+- User actions: close, waiting, discard, reopen, postpone to a date, add a note (the AI reads it on the next update), open the source in Outlook or Teams, open a project folder, send the item, or the whole summary, as a prompt to an omp session already open in Tern (local, idle, Anthropic model only) or to a new one, or copy the prompt.
 - Typical volume: ~70 items (≈20 open tasks, ≈35 considerations), ~900 source messages over 30 days.
 
 ## Capabilities and Constraints

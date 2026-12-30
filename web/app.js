@@ -28,10 +28,12 @@ const PRIO = { alta: 0, media: 1, baja: 2 };
 const ORDEN_COND = { atrasado: 0, hoy: 1, pronto: 2, a_tiempo: 3, sin_plazo: 4, esperando: 5 };
 
 const s = {
-  datos: null, vista: "hoy", proyecto: null, busqueda: "", sondeo: null, planAbierto: true,
+  datos: null, vista: "hoy", proyecto: null, busqueda: "", sondeo: null,
+  plegados: new Set(JSON.parse(localStorage.getItem("plegados") || "[]")),  // secciones de Hoy que el usuario cerró
   abierto: null,    // id del ítem desplegado
   editando: null,   // id del paso en edición
-  exportes: {},     // prompts generados, por id de tarea
+  exportes: {},     // prompts generados, por id de tarea o "resumen"
+  sesionOmp: localStorage.getItem("sesionOmp"),  // última sesión de Tern elegida: "Resolver con omp" va directo a ella
   borradores: {},   // texto sin guardar, por data-foco: sobrevive a cada repintado
 };
 const $ = (sel) => document.querySelector(sel);
@@ -245,9 +247,10 @@ const VISTA = {
     const total = ts.reduce((n, t) => n + t.pasos.length, 0), listos = ts.reduce((n, t) => n + hechos(t), 0);
     const sig = filtrar(pendientes()).find((t) => t.condicion === "a_tiempo");
     return cabeza("Hoy", `${fechaLarga(s.datos.hoy)} · ${plural(ts.length, "pendiente")} para hoy y los próximos 3 días${atr ? `, <b class="atr">${plural(atr, "atrasada")}</b>` : ""}${total ? ` · ${listos} de ${total} pasos listos` : ""}`)
+      + relato()
       + (ts.length ? lista(ts, "tarea") + leyenda : vacio("Nada vence hoy", sig ? `Lo próximo: ${esc(sig.titulo)}, ${fechaCorta(sig.plazo)}.` : "No hay plazos próximos."))
       + cambios()
-      + (s.datos.plan ? `<details class="plan" ${s.planAbierto ? "open" : ""}><summary><h2>Plan sugerido para hoy</h2><small>La IA lo rehace en cada actualización</small></summary><div class="md">${md(s.datos.plan)}</div></details>` : "");
+      + (s.datos.plan ? `<details class="plan" data-seccion="plan" ${s.plegados.has("plan") ? "" : "open"}><summary><h2>Plan sugerido para hoy</h2><small>La IA lo rehace en cada actualización</small></summary><div class="md">${md(s.datos.plan)}</div></details>` : "");
   },
   pendientes() {
     if (s.busqueda.trim()) {
@@ -282,6 +285,21 @@ const VISTA = {
 function pintarPrincipal() {
   $("#principal").innerHTML = s.datos.tareas.length ? VISTA[s.vista]()
     : vacio("Todavía no hay pendientes", "Presiona <b>Actualizar</b> para leer tu correo, calendario y Teams. La primera vez revisa 30 días y tarda unos 20 minutos; las siguientes, mucho menos.");
+}
+
+/** Resumen narrado que abre Hoy. Cada folio citado lleva a su tarea. */
+function relato() {
+  const r = s.datos.relato;
+  if (!r) return "";
+  const porFolio = new Map(tareas().map((t) => [folio(t), t]));
+  // El paréntesis y la puntuación van con el folio: no se separan al cortar la línea.
+  const texto = (x) => esc(x).replace(/(\(?)(P-\d+)(\)?[.,;:]?)/g, (todo, antes, f, despues) => porFolio.has(f)
+    ? `<span class="cita">${antes}<button data-abrir="${porFolio.get(f).id}" title="${esc(porFolio.get(f).titulo)}">${f}</button>${despues}</span>` : todo);
+  const acto = (nombre, x) => `<section><h3>${nombre}</h3><p>${texto(x)}</p></section>`;
+  return `<details class="relato" data-seccion="relato" ${s.plegados.has("relato") ? "" : "open"}><summary><h2>${esc(r.titular)}</h2><span class="chev">${icono("abajo")}</span></summary>
+    ${acto("Lo realizado", r.realizado)}${acto("Lo que sigue", r.por_realizar)}${acto("Lo pendiente", r.pendiente)}
+    <div class="relato-pie"><small>Escrito por la IA ${esc(cuando(r.fecha))}. Se reescribe al actualizar.</small><button class="btn btn-sm" data-exportar="resumen">Resolver con omp</button></div>
+    ${cajaOmp("resumen")}</details>`;
 }
 
 function cambios() {
@@ -351,12 +369,27 @@ function checklist(t) {
     ${editable && completa(t) ? '<div class="completa" role="status"><p><b>Todos los pasos están listos.</b> ¿Cerramos la tarea?</p><button class="btn btn-navy" data-estado="resuelto">Cerrar tarea</button></div>' : ""}`;
 }
 
+/** Prompt listo: a qué sesión de omp enviarlo, o copiarlo. */
+function cajaOmp(id) {
+  const ex = s.exportes[id];
+  if (!ex) return "";
+  const opciones = ex.sesiones.map((x) => `<option value="${x.id}" ${x.motivo ? "disabled" : ""} ${x.id === ex.destino ? "selected" : ""}>${esc([x.titulo.slice(0, 60), x.carpeta.slice(0, 40), x.modelo].filter(Boolean).join(" · "))}${x.motivo ? ` (${esc(x.motivo)})` : ""}</option>`).join("");
+  return `<div class="export" data-caja="${id}">
+    <p role="status">${ex.enviado ? `<b>Enviado a «${esc(ex.enviado)}».</b> Sigue la conversación en Tern.` : `<b>Prompt listo para omp.</b> ${id === "resumen" ? "Incluye el resumen y todas las tareas abiertas con su checklist." : "Incluye el checklist, los mensajes de origen y las rutas."}`}</p>
+    <label for="destino-${id}">${ex.enviado ? "Enviar también a" : "Enviar a"}</label>
+    <select id="destino-${id}" data-foco="destino-${id}" data-destino="${id}">${opciones}<option value="nueva" ${ex.destino === "nueva" ? "selected" : ""}>Sesión nueva en Tern</option></select>
+    <button class="btn btn-navy" data-enviar="${id}">Enviar a omp</button>
+    <small>Envía a sesiones de Tern libres y con modelo de Anthropic. Si dejaste un texto a medio escribir en la sesión, se enviará junto con el prompt.</small>
+    <button class="btn btn-sm" data-copiar="prompt">Copiar prompt</button><button class="btn btn-sm" data-copiar="comando">Copiar comando</button><button class="btn btn-sm" data-ver-md="${id}">Ver el .md</button></div>`;
+}
+
 function panel(t) {
-  const consid = t.tipo === "consideracion", ab = abierta(t), ex = s.exportes[t.id];
+  const consid = t.tipo === "consideracion", ab = abierta(t);
   const tu = (n) => (!n || n.toLowerCase() === "yo" || n === s.datos.yo) ? "Tú" : n;
   const meta = [["Pide", t.solicitante && tu(t.solicitante)], ["Responsable", tu(t.responsable)], ["Plazo", t.plazo && fechaCorta(t.plazo)],
     ["Pospuesta hasta", t.pospuesta && fechaCorta(t.posponer_hasta)], ["Proyecto", proyectoCorto(t.proyecto)], ["Prioridad", t.prioridad]]
     .filter(([, v]) => v).map(([k, v]) => `<span>${k}: <b>${esc(v)}</b></span>`).join("");
+  const resolver = `<span class="sep"></span><button class="btn" data-exportar="${t.id}">Resolver con omp</button>`;
   const cierreTxt = ab ? "" : t.resolucion || (t.estado_manual ? `La cerraste tú, ${cuando(t.fecha_manual)}.` : "");
   return `<div class="panel">
     ${t.revisar ? `<p class="aviso-revisar">${icono("info")}<span>Hubo actividad nueva después de tu último cambio y la IA ahora la ve como <b>${esc(t.estado_ia)}</b>. Revisa los mensajes y decide.</span></p>` : ""}
@@ -372,15 +405,14 @@ function panel(t) {
       <h3 class="rotulo">Dónde está la información</h3>${t.origen?.length ? `<ul>${[...t.origen].reverse().map(fuente).join("")}</ul>` : "<p>Sin mensajes vinculados.</p>"}
       ${t.referencias?.length ? `<h3 class="rotulo">Archivos y documentos</h3><ul>${t.referencias.map(referencia).join("")}</ul>` : ""}
     </div></div>
-    ${ex ? `<div class="export"><p><b>Prompt listo para omp.</b> Incluye el checklist, los mensajes de origen y las rutas.</p><code>${esc(ex.comando)}</code>
-      <button class="btn btn-sm" data-acc="omp">Abrir en omp</button><button class="btn btn-sm" data-acc="copiar">Copiar comando</button><button class="btn btn-sm" data-acc="ver-md">Ver el .md</button></div>` : ""}
+    ${cajaOmp(t.id)}
     <div class="pie">${!ab ? '<button class="btn" data-estado="pendiente">Reabrir</button>'
-      : consid ? '<button class="btn" data-estado="resuelto">Marcar revisada</button><span class="sep"></span><button class="btn" data-acc="exportar">Resolver con omp</button>'
+      : consid ? '<button class="btn" data-estado="resuelto">Marcar revisada</button>' + resolver
         : `${completa(t) ? "" : '<button class="btn" data-estado="resuelto">Cerrar tarea</button>'}
         ${t.estado === "esperando" ? '<button class="btn" data-estado="pendiente">Ya me respondieron</button>' : '<button class="btn" data-estado="esperando">Esperando a otro</button>'}
         <button class="btn" data-estado="descartado">Descartar</button>
         <label>Posponer hasta <input type="date" id="posponer" min="${new Date(Date.now() + 864e5).toLocaleDateString("sv")}" value="${esc(t.posponer_hasta || "")}"></label>
-        <span class="sep"></span><button class="btn" data-acc="exportar">Resolver con omp</button>`}</div>
+        ${resolver}`}</div>
   </div>`;
 }
 
@@ -409,6 +441,26 @@ async function cambiarPaso(tid, pid, orden) {
     const r = await api(`/api/tarea/${tid}/pasos${pid ? `/${pid}` : ""}`, orden);
     porId(tid).pasos = r.pasos;
   } finally { repintar(); }  // si falló, la casilla vuelve a su estado real
+}
+
+/** Prepara el prompt. Si ya elegiste una sesión de Tern y sigue disponible, lo lleva directo a ella. */
+async function resolverConOmp(id) {
+  const ex = await api(`/api/exportar/${id}`, {});
+  const libres = ex.sesiones.filter((x) => !x.motivo);
+  const elegida = libres.find((x) => x.id === s.sesionOmp);
+  s.exportes[id] = { ...ex, destino: (elegida || libres[0])?.id || "nueva" };
+  try { if (elegida) await enviarAOmp(id); }
+  finally {  // si no se pudo enviar, el panel queda para elegir otra sesión o copiar el prompt
+    repintar();
+    document.querySelector(`[data-caja="${id}"]`)?.scrollIntoView({ block: "nearest" });
+  }
+}
+async function enviarAOmp(id) {
+  const ex = s.exportes[id];
+  ex.enviado = (await api(`/api/exportar/${id}`, { sesion: ex.destino })).enviado;
+  if (ex.destino !== "nueva") localStorage.setItem("sesionOmp", s.sesionOmp = ex.destino);
+  repintar();
+  avisar(`Enviado a ${ex.enviado}`);
 }
 
 async function actualizar() {
@@ -462,10 +514,6 @@ const ACCIONES = {
   teams: async () => { await api("/api/abrir", { tipo: "reconectar_teams" }); avisar("Se abrió Chrome: inicia sesión en Teams y luego actualiza."); },
   errores: (b) => mostrarErrores(b, "Problemas en la última actualización", Object.entries(s.datos.sync.errores).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")),
   log: (b) => mostrarErrores(b, "Últimas líneas de la actualización", `<dd>${s.datos.actualizacion.lineas.slice(-12).map(esc).join("<br>")}</dd>`),
-  exportar: async () => { s.exportes[s.abierto] = await api(`/api/exportar/${s.abierto}`, {}); repintar(); avisar("Prompt listo"); },
-  omp: async () => { await api(`/api/exportar/${s.abierto}`, { abrir_omp: true }); avisar("Abriendo omp en una consola nueva…"); },
-  copiar: async () => { await navigator.clipboard.writeText(s.exportes[s.abierto].comando); avisar("Comando copiado"); },
-  "ver-md": () => api("/api/abrir", { tipo: "archivo_md", valor: s.exportes[s.abierto].ruta }),
   deshacer: async () => { $("#toast").hidden = true; await $("#toast")._deshacer?.(); },
 };
 const conAviso = (fn) => async (e) => { try { await fn(e); } catch (err) { avisar(err.message); } };
@@ -486,6 +534,12 @@ document.addEventListener("click", conAviso(async (e) => {
   else if (d.quitarPaso) { await cambiarPaso(tid, d.quitarPaso, { quitado: true }); avisar("Paso quitado", () => cambiarPaso(tid, d.quitarPaso, { quitado: false })); }
   else if (d.outlook) { await api("/api/abrir", { tipo: "outlook", valor: d.outlook }); avisar("Abriendo en Outlook…"); }
   else if (d.carpeta) { await api("/api/abrir", { tipo: "carpeta", valor: d.carpeta }); avisar("Abriendo en el Explorador…"); }
+  else if (d.exportar || d.enviar) {
+    b.disabled = true;  // Tern tarda un momento: evita enviar dos veces
+    try { await (d.exportar ? resolverConOmp(d.exportar) : enviarAOmp(d.enviar)); } finally { b.disabled = false; }
+  }
+  else if (d.copiar) { await navigator.clipboard.writeText(s.exportes[b.closest("[data-caja]").dataset.caja][d.copiar]); avisar(d.copiar === "prompt" ? "Prompt copiado: pégalo donde quieras" : "Comando copiado"); }
+  else if (d.verMd) await api("/api/abrir", { tipo: "archivo_md", valor: s.exportes[d.verMd].ruta });
   else if (b.id === "actualizar") await actualizar();
   else if (d.acc) await ACCIONES[d.acc](b);
 }));
@@ -494,6 +548,7 @@ document.addEventListener("change", conAviso(async ({ target: el }) => {
   const tid = s.abierto;
   if (el.dataset.paso) await cambiarPaso(tid, el.dataset.paso, { hecho: el.checked });
   else if (el.dataset.revisada) await cambiarEstado(el.dataset.revisada, "resuelto");
+  else if (el.dataset.destino) s.exportes[el.dataset.destino].destino = el.value;
   else if (el.id === "posponer" && el.value) {
     await api(`/api/tarea/${tid}`, { posponer_hasta: el.value });
     s.abierto = null;
@@ -538,7 +593,11 @@ document.addEventListener("input", ({ target: el }) => {
     repintar();
   } else if (el.dataset.foco && el.type !== "checkbox") s.borradores[el.dataset.foco] = el.value;
 });
-document.addEventListener("toggle", (e) => { if (e.target.matches?.(".plan")) s.planAbierto = e.target.open; }, true);
+document.addEventListener("toggle", ({ target: el }) => {
+  if (!el.dataset?.seccion) return;
+  s.plegados[el.open ? "delete" : "add"](el.dataset.seccion);
+  localStorage.setItem("plegados", JSON.stringify([...s.plegados]));
+}, true);
 
 document.addEventListener("keydown", (e) => {
   const a = document.activeElement, escribiendo = a?.matches?.("input:not([type=checkbox]), textarea");

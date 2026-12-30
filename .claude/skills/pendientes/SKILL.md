@@ -10,7 +10,7 @@ Datos locales (carpeta `datos/` junto a este proyecto; nunca los copies fuera de
 - `datos/tareas.json`: pendientes generados por la IA. Campos: `titulo`, `descripcion`, `tipo` (tarea | consideracion), `estado`, `prioridad`, `plazo`, `proyecto`, `origen` y `evidencia` (mensajes con `enlace`, `de`, `fecha`), `referencias`, `pasos` (`id`, `texto`), `sugerencias` (por id de paso: mensaje que sugiere que ya se hizo), `resolucion`, `hilos`.
 - `datos/manual.json`: cambios del usuario por id de tarea (`estado`, `nota`, `posponer_hasta`, y `pasos` con lo que marcó, editó, agregó o quitó del checklist). **Siempre prevalecen** sobre `tareas.json`; `estado.efectiva()` en `app/estado.py` devuelve la tarea ya combinada.
 - `datos/fuentes.json`: mensajes normalizados por id (`texto`, `de`, `fecha`, `enlace`, `hilo`, `adjuntos`).
-- `datos/resumen.md`: plan del día.
+- `datos/resumen.md`: plan del día. `datos/relato.json`: resumen narrado (`titular`, `realizado`, `por_realizar`, `pendiente`), con folios P-014 que corresponden al campo `folio`.
 
 Fuentes: Outlook clásico de este equipo (enlaces `outlook:<EntryID>`) y Teams web leído con el perfil de Chrome de la app (`datos/perfil_teams`). Para buscar correos más allá de lo descargado, usa Outlook por COM desde Python (`.venv\Scripts\python.exe`, módulo `app/outlook_local.py`); para abrir un correo: `outlook_local.abrir(entry_id)`.
 
