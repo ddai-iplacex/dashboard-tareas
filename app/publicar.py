@@ -13,10 +13,8 @@ import hashlib
 import json
 import re
 import secrets
-import tempfile
 import unicodedata
 from datetime import datetime, timezone
-from pathlib import Path
 
 import win32crypt
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -377,18 +375,10 @@ def sitio(cifrado: dict | None) -> dict[str, bytes]:
 
 def _subir(archivos: dict[str, bytes], repositorio: str) -> None:
     """Reemplaza la rama completa por un único commit: las versiones anteriores no quedan en el historial."""
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
-        for nombre, datos in archivos.items():
-            f = Path(d) / nombre
-            f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_bytes(datos)
-        for args in (["init", "-q", "-b", RAMA], ["config", "core.autocrlf", "false"], ["config", "user.name", "DDAI Iplacex"],
-                     ["config", "user.email", "ddai-iplacex@users.noreply.github.com"], ["add", "-A"],
-                     ["commit", "-q", "-m", "Publicación"], ["push", "-q", "--force", repositorio, RAMA]):
-            try:
-                cambios.git(*args, carpeta=d)
-            except cambios.ErrorGit as e:
-                raise ErrorPublicar(f"No se pudo subir a GitHub: {e}")
+    try:
+        cambios.subir(archivos, repositorio, RAMA, "Publicación", forzar=True)
+    except cambios.ErrorGit as e:
+        raise ErrorPublicar(f"No se pudo subir a GitHub: {e}")
 
 
 # ---------------------------------------------------------------- acciones

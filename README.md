@@ -49,13 +49,12 @@ La primera vez, activa Pages en GitHub si no se activó solo: *Settings › Page
 
 La contraseña permite mirar. Para modificar hace falta una **llave de edición**, un token de GitHub que se activa una vez en cada navegador:
 
-1. Crea en GitHub el repositorio público `dashboard-cambios` (el de `repositorio_cambios` en `config.toml`).
-2. En la página, presiona **Editar › Crea la llave en GitHub**. Elige *Only select repositories*, marca solo `dashboard-cambios` y genera la llave.
-3. Pégala en la página y presiona **Activar**.
+1. En la página, presiona **Editar › Crea la llave en GitHub**. Elige *Only select repositories*, marca solo `dashboard-tareas` y genera la llave.
+2. Pégala en la página y presiona **Activar**.
 
-Después marca pasos, cierra o pospón tareas, agrega pasos y notas, y presiona **Guardar cambios**. Los estados, plazos y casillas se ven de inmediato. Los textos nuevos los ven los demás cuando tu equipo los recibe, les quita los nombres y vuelve a publicar: tarda unos minutos con el dashboard abierto. Viajan sellados y solo ese equipo puede leerlos.
+Después marca pasos, cierra o pospón tareas, agrega pasos y notas, y presiona **Guardar cambios**. Los estados, plazos y casillas se ven de inmediato. Los textos nuevos los ven los demás cuando tu equipo los recibe, les quita los nombres y vuelve a publicar: tarda unos minutos con el dashboard abierto. Viajan sellados por la rama `cambios` de este repositorio y solo ese equipo puede leerlos.
 
-La llave queda en el navegador: no la actives en equipos compartidos. Si la pierdes, elimínala en GitHub (*Settings › Developer settings › Fine-grained tokens*); no da acceso al código ni a tus datos.
+La llave queda en el navegador y permite modificar todo este repositorio, incluidos el código y la página: no la actives en equipos compartidos. Si la pierdes o sospechas de ella, elimínala de inmediato en GitHub (*Settings › Developer settings › Fine-grained tokens*).
 
 ### Contraseña
 

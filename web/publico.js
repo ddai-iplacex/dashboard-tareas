@@ -1,5 +1,5 @@
 // Página publicada: pide la contraseña, descifra los datos en el navegador y abre la misma interfaz (app.js).
-// Con la llave de edición también guarda cambios. Se escriben en un repositorio aparte, de dos formas:
+// Con la llave de edición también guarda cambios. Se escriben en una rama aparte del repositorio, de dos formas:
 //  - marcas (estados, plazos, casillas), cifradas con la contraseña: las ve de inmediato quien abra la página;
 //  - sobres con todo lo cambiado, incluidos los textos, sellados para el PC del dueño: solo él los abre, les quita los
 //    nombres de personas y vuelve a publicar.
@@ -49,11 +49,11 @@ async function publicado() {
 const cabeceras = (token) => ({ Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", ...(token ? { Authorization: `Bearer ${token}` } : {}) });
 /** {archivo, sha} de los cambios guardados. Sin sesión, GitHub limita las consultas: entonces se usa su copia pública. */
 async function leerCambios(token) {
-  const r = await fetch(`${API}${base.edicion.repositorio}/contents/cambios.json`, { cache: "no-store", headers: cabeceras(token) });
+  const r = await fetch(`${API}${base.edicion.repositorio}/contents/cambios.json?ref=${base.edicion.rama}`, { cache: "no-store", headers: cabeceras(token) });
   if (r.ok) { const j = await r.json(); return { archivo: JSON.parse(texto(bytes(j.content))), sha: j.sha }; }
   if (token && r.status !== 404) throw new Error(r.status === 401 ? "La llave de edición venció o no es válida." : `GitHub respondió ${r.status}. Inténtalo de nuevo.`);
   if (r.status !== 404) {
-    const c = await fetch(`https://raw.githubusercontent.com/${base.edicion.repositorio}/HEAD/cambios.json`, { cache: "no-store" });
+    const c = await fetch(`https://raw.githubusercontent.com/${base.edicion.repositorio}/${base.edicion.rama}/cambios.json`, { cache: "no-store" });
     if (c.ok) return { archivo: await c.json() };
   }
   return { archivo: { sobres: [] } };
@@ -148,7 +148,7 @@ const edicion = window.edicion = {
       const contenido = { sobres: [...(archivo.sobres || []).filter((s) => s.ids.some((i) => !aplicados.has(i))), sobre], marcas: await cifrar(llave, marcas) };
       const r = await fetch(`${API}${base.edicion.repositorio}/contents/cambios.json`, {
         method: "PUT", headers: { ...cabeceras(token), "Content-Type": "application/json" },
-        body: JSON.stringify({ message: "Cambios desde la página", content: base64(utf8(JSON.stringify(contenido))), ...(sha ? { sha } : {}) }),
+        body: JSON.stringify({ message: "Cambios desde la página", branch: base.edicion.rama, content: base64(utf8(JSON.stringify(contenido))), ...(sha ? { sha } : {}) }),
       });
       if (r.ok) break;
       if (r.status !== 409 || intento === 3) throw new Error(r.status === 401 || r.status === 403 ? "La llave de edición venció o no permite escribir." : `No se pudo guardar (GitHub respondió ${r.status}). Tus cambios siguen aquí.`);

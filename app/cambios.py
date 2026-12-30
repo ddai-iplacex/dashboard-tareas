@@ -1,5 +1,5 @@
-"""Cambios hechos en la página publicada. Llegan por un repositorio de GitHub aparte (config: repositorio_cambios), donde
-solo escribe quien tiene la llave de edición. Cada guardado es un sobre sellado con la clave pública de este equipo:
+"""Cambios hechos en la página publicada. Llegan por una rama propia de su repositorio, donde solo escribe quien tiene la
+llave de edición. Cada guardado es un sobre sellado con la clave pública de este equipo:
 nadie más puede leer lo que se escribió, aunque el repositorio sea público."""
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ import manual
 from comun import DATOS, cargar_config, escribir_json, leer_json
 
 ESTADO = DATOS / "cambios.json"  # par de claves (la privada, protegida por Windows), ids aplicados y última revisión leída
+RAMA = "cambios"
 ARCHIVO = "cambios.json"
 MAX_APLICADOS = 2000
 ID = re.compile(r"^[0-9a-f]{16}$")
@@ -47,6 +48,19 @@ def git(*args: str, carpeta: str | None = None) -> str:
     return r.stdout
 
 
+def subir(archivos: dict[str, bytes], repositorio: str, rama: str, mensaje: str, forzar: bool = False) -> None:
+    """Sube `archivos` como único commit de `rama`. Con `forzar` reemplaza la que haya."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+        for nombre, datos in archivos.items():
+            f = Path(d) / nombre
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(datos)
+        for args in (["init", "-q", "-b", rama], ["config", "core.autocrlf", "false"], ["config", "user.name", "DDAI Iplacex"],
+                     ["config", "user.email", "ddai-iplacex@users.noreply.github.com"], ["add", "-A"],
+                     ["commit", "-q", "-m", mensaje], ["push", "-q", *(["--force"] if forzar else []), repositorio, rama]):
+            git(*args, carpeta=d)
+
+
 def _estado() -> dict:
     e = leer_json(ESTADO, None)
     if not e:
@@ -62,8 +76,8 @@ def _estado() -> dict:
 def para_pagina() -> dict:
     """Lo que la página necesita para guardar: dónde, con qué clave sellar y qué cambios ya están aplicados."""
     e = _estado()
-    repo = re.sub(r"^https://github\.com/|\.git$", "", cargar_config().repositorio_cambios)
-    return {"repositorio": repo, "llave": e["publica"], "aplicados": e["aplicados"]}
+    repo = re.sub(r"^https://github\.com/|\.git$", "", cargar_config().repositorio_pagina)
+    return {"repositorio": repo, "rama": RAMA, "llave": e["publica"], "aplicados": e["aplicados"]}
 
 
 def _abrir(sobre: dict, privada) -> list[dict]:
@@ -94,17 +108,15 @@ def _aplicar(o: dict) -> None:
 
 def recibir() -> int:
     """Aplica los cambios nuevos y devuelve cuántos. ErrorGit si no se puede leer el repositorio."""
-    e, repo = _estado(), cargar_config().repositorio_cambios
-    try:
-        revision = git("ls-remote", repo, "HEAD").split("\t")[0].strip()
-    except ErrorGit as err:
-        if "not found" in str(err).lower():
-            raise ErrorGit(f"falta crear en GitHub el repositorio {repo.removesuffix('.git')}")
-        raise
-    if not revision or revision == e["revision"]:
+    e, repo = _estado(), cargar_config().repositorio_pagina
+    revision = git("ls-remote", repo, f"refs/heads/{RAMA}").split("\t")[0].strip()
+    if not revision:  # la página solo puede escribir en una rama que ya existe
+        subir({ARCHIVO: b'{"sobres": []}'}, repo, RAMA, "Cambios desde la página")
+        return 0
+    if revision == e["revision"]:
         return 0
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
-        git("clone", "-q", "--depth", "1", repo, d)
+        git("clone", "-q", "--depth", "1", "--branch", RAMA, repo, d)
         f = Path(d) / ARCHIVO
         try:
             sobres = json.loads(f.read_text(encoding="utf-8")).get("sobres", []) if f.is_file() else []

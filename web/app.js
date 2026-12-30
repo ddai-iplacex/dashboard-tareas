@@ -488,7 +488,7 @@ function pintarLlave(estado = "") {
     <ol class="md"><li><a href="${esc(window.edicion.enlaceLlave)}" target="_blank" rel="noopener">Crea la llave en GitHub</a>: el formulario se abre casi completo.</li>
       <li>En <b>Repository access</b>, elige <b>Only select repositories</b> y marca <b>${esc(window.edicion.repositorio)}</b>.</li>
       <li>Presiona <b>Generate token</b>, copia la llave y pégala aquí.</li></ol>
-    <p>Queda guardada en este navegador: no la actives en un equipo compartido.</p>
+    <p>Queda guardada en este navegador y permite modificar todo el repositorio: no la actives en un equipo compartido.</p>
     <div class="pie"><button class="btn btn-quieto" type="button" data-acc="cerrar-llave">Cerrar</button></div>`;
 }
 
