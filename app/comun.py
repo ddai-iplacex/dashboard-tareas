@@ -38,6 +38,8 @@ class Config:
     proyectos: list[str]
     excluir_remitentes: list[str]
     excluir_asuntos: list[str]
+    repositorio_pagina: str
+    url_pagina: str
     comando_ia: list[str]
     modelo_ia: str
     modelo_omp: str
@@ -57,6 +59,8 @@ def cargar_config() -> Config:
         proyectos=c["proyectos"],
         excluir_remitentes=[s.lower() for s in c["excluir_remitentes"]],
         excluir_asuntos=[s.lower() for s in c["excluir_asuntos"]],
+        repositorio_pagina=c["repositorio_pagina"],
+        url_pagina=c["url_pagina"],
         comando_ia=c["comando_ia"],
         modelo_ia=c["modelo_ia"],
         modelo_omp=c["modelo_omp"],

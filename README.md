@@ -2,7 +2,7 @@
 
 Lee tu Outlook clásico (correo, enviados, calendario) y Teams web en tu propio computador, detecta con IA lo que tienes pendiente, lo que esperas de otros y las decisiones importantes, y lo muestra como una lista del día. Cada tarea se despliega con su checklist de pasos, los enlaces a los mensajes de origen y los archivos mencionados.
 
-Los datos (`datos/`, `exportes/`) quedan solo en el computador y nunca se suben al repositorio.
+Los datos (`datos/`, `exportes/`) quedan solo en el computador y nunca se suben al repositorio. La única salida es la [página web](#página-web), si la activas: cifrada y sin nombres de personas.
 
 ## Requisitos
 
@@ -32,6 +32,17 @@ Abre **Mis pendientes** y presiona **Actualizar**. La primera carga revisa 30 d�
 ### Resolver con omp
 
 Cada tarea, y también el resumen general, tiene un botón **Resolver con omp** que prepara un prompt con todo el contexto. La primera vez eliges a cuál de tus sesiones de omp abiertas en **Tern** enviarlo; después el botón va directo a esa mientras siga disponible. Solo se ofrecen sesiones de este equipo, libres y con modelo de Anthropic. También puedes abrir una sesión nueva o usar **Copiar prompt** para pegarlo donde quieras.
+
+### Página web
+
+En **Página web › Ver y publicar** puedes publicar este mismo dashboard en GitHub Pages, en solo lectura, para abrirlo desde cualquier parte. Desde entonces se actualiza cada vez que presionas **Actualizar**.
+
+- **Protección:** la dirección es pública, pero los datos van cifrados (AES-256) y solo se abren con la contraseña que genera la app. No uses una propia ni la publiques: lo que protege los datos es que nadie pueda adivinarla.
+- **Qué no sale:** mensajes, enlaces, notas, el plan del día y los nombres de personas, que aparecen como «Persona 1». Una revisión con IA busca nombres en los textos nuevos; si no puede hacerse, o si el control final encuentra algo, no se publica.
+- **Privadas:** con **Hacer privada**, una tarea no sale en la página ni en el resumen.
+- **Si la contraseña llega a quien no debía:** «Cambiar contraseña» vuelve a cifrar todo. «Dejar de publicar» quita los datos.
+
+La primera vez, activa Pages en GitHub si no se activó solo: *Settings › Pages › Deploy from a branch › gh-pages*. Requiere git con sesión iniciada en GitHub.
 
 ### Contraseña
 

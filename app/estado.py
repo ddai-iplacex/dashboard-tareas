@@ -153,4 +153,5 @@ def efectiva(t: dict, manual: dict) -> dict:
         e["revisar"] = t["estado"] != m["estado"] and t.get("actualizado", "") > m.get("fecha", "")
     e["nota_usuario"] = m.get("nota", "")
     e["posponer_hasta"] = m.get("posponer_hasta")
+    e["privada"] = m.get("privada")  # fecha en que se marcó: no va a la página publicada ni al resumen
     return e

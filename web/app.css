@@ -249,6 +249,21 @@ i[data-c=esperando]{background:var(--parte)}
 .vacio-grande{border:2px dashed var(--accion);padding:34px;max-width:640px}
 .vacio-grande h2{font:700 17px/1.3 Montserrat,Arial,sans-serif;color:var(--titulo);margin-bottom:5px}
 
+/* Página web publicada */
+.publica [data-solo-local]{display:none!important}
+.publica .estado-sync{margin-right:auto}
+dialog{width:min(610px,calc(100vw - 42px));max-height:calc(100vh - 42px);padding:34px;border:2px solid var(--navy);background:var(--fondo);color:var(--tinta)}
+dialog::backdrop{background:rgba(6,9,45,.6)}
+dialog h2{font:800 27px/1.2 Montserrat,Arial,sans-serif;letter-spacing:-.02em;color:var(--titulo);margin-bottom:8px}
+dialog .rotulo{margin:21px 0 5px}
+dialog dl{margin-top:13px}
+dialog dt{font-weight:600;font-size:13px;color:var(--tenue)}
+dialog dd{display:flex;flex-wrap:wrap;align-items:center;gap:8px 13px;margin:0 0 13px;overflow-wrap:anywhere}
+dialog dd a{color:var(--vinculo)}
+dialog code{font:600 17px Consolas,monospace}
+dialog p[role=status]{min-height:24px;margin-top:13px;font-weight:600}
+dialog p+p{margin-top:8px}
+
 /* Página de contraseña */
 .entrada{display:grid;grid-template-rows:none;place-items:center;overflow:auto;padding:21px}
 .entrada main{width:100%;max-width:377px}

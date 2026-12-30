@@ -79,5 +79,13 @@ def relatar(cfg: Config, datos: dict) -> dict:
     return relato
 
 
+def nombres(cfg: Config, textos: list[str]) -> list[str]:
+    """Nombres de personas que aparecen en los textos."""
+    n = _objeto(cfg, "nombres.md", {"textos": textos}).get("nombres")
+    if not isinstance(n, list):
+        raise ErrorIA("La revisión de nombres no devolvió la lista 'nombres'.")
+    return [x for x in n if isinstance(x, str)]
+
+
 def resumir(cfg: Config, datos: dict) -> str:
     return _ejecutar(cfg, "resumen.md", datos, "Prepara el plan con el JSON adjunto.").strip()

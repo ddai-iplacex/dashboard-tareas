@@ -16,14 +16,14 @@
     <span>Pendientes</span>
   </a>
   <p class="estado-sync" id="estado-sync" aria-live="polite"></p>
-  <div class="avisos" id="avisos"></div>
+  <div class="avisos" id="avisos" data-solo-local></div>
   <label class="buscar">
     <span class="sr">Buscar</span>
     <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
     <input id="buscar" type="search" placeholder="Buscar" autocomplete="off">
     <kbd>/</kbd>
   </label>
-  <button class="btn btn-azul" id="actualizar" type="button">Actualizar</button>
+  <button class="btn btn-azul" id="actualizar" type="button" data-solo-local>Actualizar</button>
   <div class="progreso" id="progreso" hidden></div>
 </header>
 
@@ -32,6 +32,7 @@
     <ul id="vistas"></ul>
     <h2 class="rotulo">Proyectos</h2>
     <ul id="proyectos-nav"></ul>
+    <div data-solo-local><h2 class="rotulo">Página web</h2><button class="btn btn-sm" type="button" data-acc="pagina">Ver y publicar</button></div>
     <p class="atajos" aria-label="Atajos de teclado"><span><kbd>j</kbd> <kbd>k</kbd></span><span>moverse</span><kbd>Enter</kbd><span>desplegar</span><kbd>Espacio</kbd><span>marcar un paso</span><kbd>/</kbd><span>buscar</span><kbd>Esc</kbd><span>cerrar</span></p>
   </nav>
 
@@ -40,6 +41,7 @@
   <aside class="lateral" id="lateral" aria-label="Respuestas y proyectos"></aside>
 </div>
 
+<dialog id="pagina" aria-labelledby="pagina-titulo" data-solo-local></dialog>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="/web/app.js" type="module"></script>

@@ -1,4 +1,6 @@
 // Dashboard de pendientes: interfaz sin dependencias sobre la API local (app/servidor.py).
+// En la página publicada (publico.js) es la misma, en solo lectura y con los datos ya descifrados.
+const PUBLICA = typeof window.leerPublicado === "function";
 
 const VISTAS = [
   { id: "hoy", nombre: "Hoy" },
@@ -104,6 +106,7 @@ function md(texto) {
 
 // ---------------------------------------------------------------- API
 async function api(ruta, cuerpo) {
+  if (PUBLICA) return window.leerPublicado();  // lo único que pide es el estado
   const r = await fetch(ruta, cuerpo === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo),
   });
@@ -115,7 +118,7 @@ async function api(ruta, cuerpo) {
 
 async function cargar(primera = false) {
   s.datos = await api(`/api/estado${primera ? "?visita=1" : ""}`);
-  if (s.datos.actualizacion.corriendo) sondear();
+  if (s.datos.actualizacion?.corriendo) sondear();
   pintar();
 }
 
@@ -161,6 +164,7 @@ function pintar() {
 
 function pintarBarra() {
   const d = s.datos, a = d.actualizacion;
+  if (PUBLICA) { $("#estado-sync").textContent = `Actualizado ${cuando(d.publicado)} · solo lectura`; return; }
   const sync = $("#estado-sync"), btn = $("#actualizar");
   btn.disabled = a.corriendo;
   btn.textContent = a.corriendo ? "Actualizando…" : "Actualizar";
@@ -196,7 +200,7 @@ function avance(t) {
 }
 const estadoPaso = (p) => p.hecho ? "si" : p.sugerido ? "parte" : "no";
 
-const titulo = (t, detalle) => `<span class="tit"><b>${esc(t.titulo)}${s.datos.llegadas.includes(t.id) ? ' <span class="nuevo">Nuevo</span>' : ""}</b><small><span class="folio">${folio(t)}</span> · ${esc(detalle)}</small></span>`;
+const titulo = (t, detalle) => `<span class="tit"><b>${esc(t.titulo)}${s.datos.llegadas.includes(t.id) ? ' <span class="nuevo">Nuevo</span>' : ""}${t.privada ? ' <span class="nuevo">Privada</span>' : ""}</b><small><span class="folio">${folio(t)}</span> · ${esc(detalle)}</small></span>`;
 const LISTAS = {
   tarea: {
     cab: ["Plazo", "Pendiente", "Avance", "Estado"],
@@ -224,7 +228,7 @@ function lista(ts, tipo) {
 function item(t) {
   const des = s.abierto === t.id, tipo = tipoLista(t);
   return `<article class="item ${tipo}${des ? " abierto" : ""}" data-item="${t.id}">
-    ${tipo === "consideracion" ? `<label class="revisada"><input type="checkbox" data-revisada="${t.id}" data-foco="revisada-${t.id}" aria-label="Revisada: ${esc(t.titulo)}"></label>` : ""}
+    ${tipo === "consideracion" ? `<label class="revisada"><input type="checkbox" data-revisada="${t.id}" data-foco="revisada-${t.id}" aria-label="Revisada: ${esc(t.titulo)}" ${PUBLICA ? "disabled" : ""}></label>` : ""}
     <button class="fila" data-id="${t.id}" data-foco="fila-${t.id}" aria-expanded="${des}">${LISTAS[tipo].celdas(t)}<span class="chev">${icono("abajo")}</span></button>
     ${des ? panel(t) : ""}</article>`;
 }
@@ -298,7 +302,7 @@ function relato() {
   const acto = (nombre, x) => `<section><h3>${nombre}</h3><p>${texto(x)}</p></section>`;
   return `<details class="relato" data-seccion="relato" ${s.plegados.has("relato") ? "" : "open"}><summary><h2>${esc(r.titular)}</h2><span class="chev">${icono("abajo")}</span></summary>
     ${acto("Lo realizado", r.realizado)}${acto("Lo que sigue", r.por_realizar)}${acto("Lo pendiente", r.pendiente)}
-    <div class="relato-pie"><small>Escrito por la IA ${esc(cuando(r.fecha))}. Se reescribe al actualizar.</small><button class="btn btn-sm" data-exportar="resumen">Resolver con omp</button></div>
+    <div class="relato-pie"><small>Escrito por la IA ${esc(cuando(r.fecha))}. Se reescribe al actualizar.</small>${PUBLICA ? "" : '<button class="btn btn-sm" data-exportar="resumen">Resolver con omp</button>'}</div>
     ${cajaOmp("resumen")}</details>`;
 }
 
@@ -361,8 +365,8 @@ function paso(p, editable) {
       <button class="btn btn-sm" data-confirmar="${p.id}">Sí, está hecho</button><button class="btn btn-sm" data-rechazar="${p.id}">No, falta</button>${abrirFuente(p.sugerido)}</div>` : ""}</li>`;
 }
 function checklist(t) {
-  const editable = abierta(t);
-  if (!editable && !hechos(t)) return "";  // la cerró la IA o tú sin marcar pasos: mostrarlos vacíos confunde
+  const editable = abierta(t) && !PUBLICA;
+  if (!abierta(t) && !hechos(t)) return "";  // la cerró la IA o tú sin marcar pasos: mostrarlos vacíos confunde
   return `<h3 class="rotulo">Checklist${t.pasos.length ? ` · ${hechos(t)} de ${t.pasos.length}` : ""}</h3>
     ${t.pasos.length ? `<ul class="checklist">${t.pasos.map((p) => paso(p, editable)).join("")}</ul>` : "<p>Aún sin pasos. Agrega el primero, o la IA los propondrá en la próxima actualización.</p>"}
     ${editable ? `<form class="en-linea" data-agregar="${t.id}"><input data-foco="nuevo-${t.id}" aria-label="Agregar un paso" placeholder="Agregar un paso" maxlength="300" value="${esc(s.borradores[`nuevo-${t.id}`] ?? "")}"><button class="btn btn-sm">Agregar</button></form>` : ""}
@@ -389,7 +393,7 @@ function panel(t) {
   const meta = [["Pide", t.solicitante && tu(t.solicitante)], ["Responsable", tu(t.responsable)], ["Plazo", t.plazo && fechaCorta(t.plazo)],
     ["Pospuesta hasta", t.pospuesta && fechaCorta(t.posponer_hasta)], ["Proyecto", proyectoCorto(t.proyecto)], ["Prioridad", t.prioridad]]
     .filter(([, v]) => v).map(([k, v]) => `<span>${k}: <b>${esc(v)}</b></span>`).join("");
-  const resolver = `<span class="sep"></span><button class="btn" data-exportar="${t.id}">Resolver con omp</button>`;
+  const resolver = `<span class="sep"></span><button class="btn" data-privada="${t.id}" aria-pressed="${!!t.privada}" title="Las privadas no salen en la página web ni en el resumen">${t.privada ? "Quitar privada" : "Hacer privada"}</button><button class="btn" data-exportar="${t.id}">Resolver con omp</button>`;
   const cierreTxt = ab ? "" : t.resolucion || (t.estado_manual ? `La cerraste tú, ${cuando(t.fecha_manual)}.` : "");
   return `<div class="panel">
     ${t.revisar ? `<p class="aviso-revisar">${icono("info")}<span>Hubo actividad nueva después de tu último cambio y la IA ahora la ve como <b>${esc(t.estado_ia)}</b>. Revisa los mensajes y decide.</span></p>` : ""}
@@ -398,21 +402,21 @@ function panel(t) {
       <p class="meta">${meta}</p>
       ${cierreTxt ? `<h3 class="rotulo">Cómo se resolvió</h3><p>${esc(cierreTxt)}</p>` : ""}
       ${consid ? (ab && t.pasos.length ? `<h3 class="rotulo">Cómo aplicarla</h3><ul class="md">${t.pasos.map((p) => `<li>${esc(p.texto)}</li>`).join("")}</ul>` : "") : checklist(t)}
-      <h3 class="rotulo"><label for="nota">Mi nota</label></h3>
-      <form class="nota" data-nota="${t.id}"><textarea id="nota" data-foco="nota-${t.id}" rows="2" placeholder="Qué hiciste, qué falta, a quién le preguntaste. La IA la lee al actualizar.">${esc(s.borradores[`nota-${t.id}`] ?? t.nota_usuario ?? "")}</textarea><button class="btn btn-sm">Guardar nota</button></form>
+      ${PUBLICA ? "" : `<h3 class="rotulo"><label for="nota">Mi nota</label></h3>
+      <form class="nota" data-nota="${t.id}"><textarea id="nota" data-foco="nota-${t.id}" rows="2" placeholder="Qué hiciste, qué falta, a quién le preguntaste. La IA la lee al actualizar.">${esc(s.borradores[`nota-${t.id}`] ?? t.nota_usuario ?? "")}</textarea><button class="btn btn-sm">Guardar nota</button></form>`}
     </div><div class="fuentes">
       ${t.evidencia?.length ? `<h3 class="rotulo">Evidencia</h3><ul>${t.evidencia.map(fuente).join("")}</ul>` : ""}
       <h3 class="rotulo">Dónde está la información</h3>${t.origen?.length ? `<ul>${[...t.origen].reverse().map(fuente).join("")}</ul>` : "<p>Sin mensajes vinculados.</p>"}
       ${t.referencias?.length ? `<h3 class="rotulo">Archivos y documentos</h3><ul>${t.referencias.map(referencia).join("")}</ul>` : ""}
     </div></div>
     ${cajaOmp(t.id)}
-    <div class="pie">${!ab ? '<button class="btn" data-estado="pendiente">Reabrir</button>'
+    ${PUBLICA ? "" : `<div class="pie">${!ab ? '<button class="btn" data-estado="pendiente">Reabrir</button>'
       : consid ? '<button class="btn" data-estado="resuelto">Marcar revisada</button>' + resolver
         : `${completa(t) ? "" : '<button class="btn" data-estado="resuelto">Cerrar tarea</button>'}
         ${t.estado === "esperando" ? '<button class="btn" data-estado="pendiente">Ya me respondieron</button>' : '<button class="btn" data-estado="esperando">Esperando a otro</button>'}
         <button class="btn" data-estado="descartado">Descartar</button>
         <label>Posponer hasta <input type="date" id="posponer" min="${new Date(Date.now() + 864e5).toLocaleDateString("sv")}" value="${esc(t.posponer_hasta || "")}"></label>
-        ${resolver}`}</div>
+        ${resolver}`}</div>`}
   </div>`;
 }
 
@@ -461,6 +465,32 @@ async function enviarAOmp(id) {
   if (ex.destino !== "nueva") localStorage.setItem("sesionOmp", s.sesionOmp = ex.destino);
   repintar();
   avisar(`Enviado a ${ex.enviado}`);
+}
+
+/** Panel de la página web publicada: qué sale, dónde está y con qué contraseña. */
+function pintarPagina(p, estado = "", ocupado = false) {
+  const n = `${plural(p.tareas, "tarea abierta", "tareas abiertas")}, ${plural(p.consideraciones, "consideración", "consideraciones")} y ${plural(p.cerradas, "cerrada")} en los últimos 14 días`;
+  $("#pagina").innerHTML = `<h2 id="pagina-titulo">Página web</h2>
+    <p>${p.activa ? `<b>Publicada ${esc(cuando(p.fecha))}.</b> Se actualiza cada vez que presionas Actualizar.` : "<b>Sin publicar.</b> Es este mismo dashboard, en solo lectura, para abrirlo desde cualquier parte."}</p>
+    ${p.activa ? `<dl><dt>Dirección</dt><dd><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url)}</a><button class="btn btn-sm" data-copiar-texto="${esc(p.url)}">Copiar</button></dd>
+      <dt>Contraseña</dt><dd><code>${esc(p.clave)}</code><button class="btn btn-sm" data-copiar-texto="${esc(p.clave)}">Copiar</button></dd></dl>` : ""}
+    <h3 class="rotulo">Qué sale</h3>
+    <p>${p.error ? `<b class="atr">${esc(p.error)}</b>` : `${n}.`} ${p.privadas ? `${plural(p.privadas, "privada")} no ${p.privadas === 1 ? "sale" : "salen"}.` : "No has marcado ninguna como privada: hazlo con «Hacer privada» al desplegarla."}</p>
+    <p>No salen mensajes, enlaces, notas ni nombres de personas: aparecen como «Persona 1», «Persona 2».</p>
+    <h3 class="rotulo">Cómo se protege</h3>
+    <p>La dirección es pública, pero los datos van cifrados: sin la contraseña son ilegibles. Quien la tenga verá todo lo publicado. Si llega a quien no debía, cámbiala.</p>
+    <div class="pie">${p.activa ? `<button class="btn btn-navy" data-pagina="publicar">Publicar ahora</button><button class="btn" data-pagina="nueva_clave">Cambiar contraseña</button><button class="btn" data-pagina="retirar">Dejar de publicar</button>` : '<button class="btn btn-navy" data-pagina="publicar">Publicar</button>'}<span class="sep"></span><button class="btn btn-quieto" data-acc="cerrar-pagina">Cerrar</button></div>
+    <p role="status">${esc(estado)}</p>`;
+  $("#pagina").querySelectorAll("[data-pagina]").forEach((b) => { b.disabled = ocupado || (!!p.error && b.dataset.pagina !== "retirar"); });
+}
+async function cambiarPagina(accion) {
+  pintarPagina(s.pagina, accion === "retirar" ? "Retirando la página…" : "Revisando que no salgan nombres y publicando…", true);
+  let estado;
+  try {
+    s.pagina = await api("/api/publicacion", { accion });
+    estado = { publicar: "Publicada. GitHub tarda cerca de un minuto en mostrarla.", nueva_clave: "Contraseña cambiada: la anterior ya no sirve.", retirar: "Página retirada." }[accion];
+  } catch (err) { estado = err.message; }
+  pintarPagina(s.pagina, estado);
 }
 
 async function actualizar() {
@@ -514,6 +544,8 @@ const ACCIONES = {
   teams: async () => { await api("/api/abrir", { tipo: "reconectar_teams" }); avisar("Se abrió Chrome: inicia sesión en Teams y luego actualiza."); },
   errores: (b) => mostrarErrores(b, "Problemas en la última actualización", Object.entries(s.datos.sync.errores).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")),
   log: (b) => mostrarErrores(b, "Últimas líneas de la actualización", `<dd>${s.datos.actualizacion.lineas.slice(-12).map(esc).join("<br>")}</dd>`),
+  pagina: async () => { s.pagina = await api("/api/publicacion"); pintarPagina(s.pagina); $("#pagina").showModal(); },
+  "cerrar-pagina": () => $("#pagina").close(),
   deshacer: async () => { $("#toast").hidden = true; await $("#toast")._deshacer?.(); },
 };
 const conAviso = (fn) => async (e) => { try { await fn(e); } catch (err) { avisar(err.message); } };
@@ -539,6 +571,14 @@ document.addEventListener("click", conAviso(async (e) => {
     try { await (d.exportar ? resolverConOmp(d.exportar) : enviarAOmp(d.enviar)); } finally { b.disabled = false; }
   }
   else if (d.copiar) { await navigator.clipboard.writeText(s.exportes[b.closest("[data-caja]").dataset.caja][d.copiar]); avisar(d.copiar === "prompt" ? "Prompt copiado: pégalo donde quieras" : "Comando copiado"); }
+  else if (d.copiarTexto) { await navigator.clipboard.writeText(d.copiarTexto); $("#pagina [role=status]").textContent = "Copiado."; }
+  else if (d.pagina) await cambiarPagina(d.pagina);
+  else if (d.privada) {
+    const t = porId(d.privada), marcar = !t.privada;
+    await api(`/api/tarea/${t.id}`, { privada: marcar });
+    await cargar();
+    avisar(`${folio(t)} ${marcar ? "es privada: no saldrá en la página web" : "ya no es privada"}`);
+  }
   else if (d.verMd) await api("/api/abrir", { tipo: "archivo_md", valor: s.exportes[d.verMd].ruta });
   else if (b.id === "actualizar") await actualizar();
   else if (d.acc) await ACCIONES[d.acc](b);
@@ -600,6 +640,7 @@ document.addEventListener("toggle", ({ target: el }) => {
 }, true);
 
 document.addEventListener("keydown", (e) => {
+  if ($("#pagina")?.open) return;  // el diálogo maneja sus teclas
   const a = document.activeElement, escribiendo = a?.matches?.("input:not([type=checkbox]), textarea");
   if (e.key === "Escape") {
     cerrarErrores();
@@ -621,7 +662,7 @@ window.addEventListener("hashchange", () => {
   const v = location.hash.slice(1);
   if (VISTAS.some((x) => x.id === v) && v !== s.vista) irA(v);
 });
-document.addEventListener("visibilitychange", () => { if (!document.hidden && s.datos && !s.datos.actualizacion.corriendo) cargar().catch(() => {}); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && s.datos && !s.datos.actualizacion?.corriendo) cargar().catch(() => {}); });
 
 const inicial = location.hash.slice(1);
 if (VISTAS.some((x) => x.id === inicial)) s.vista = inicial;

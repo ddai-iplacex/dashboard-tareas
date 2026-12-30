@@ -20,6 +20,7 @@ from comun import (BLOQUEO, FUENTES, MANUAL, RELATO, RESUMEN, SYNC, TAREAS, Conf
 from estado import ABIERTOS, efectiva, fusionar
 from ia import ErrorIA, extraer, proponer_pasos, relatar, resumir
 import outlook_local
+import publicar
 import teams_web
 from vista import condicion
 
@@ -99,7 +100,7 @@ def _datos_relato(vigentes: list[dict], manual: dict, hoy: str) -> dict:
     corte = (dia - timedelta(days=DIAS_REALIZADO)).isoformat()
     actos: dict[str, list[dict]] = {"realizado": [], "por_realizar": [], "pendiente": []}
     for t in vigentes:
-        if t["tipo"] != "tarea" or t["estado"] == "descartado" or (t.get("posponer_hasta") or "") > hoy:
+        if t["tipo"] != "tarea" or t["estado"] == "descartado" or t["privada"] or (t.get("posponer_hasta") or "") > hoy:
             continue
         # Sin solicitante ni responsable: el relato no nombra personas.
         d = {"folio": f"P-{t['folio']:03d}", **{k: t[k] for k in ("titulo", "descripcion", "proyecto", "prioridad", "plazo")
@@ -297,7 +298,17 @@ def actualizar(cfg: Config) -> None:
     for f in FUENTES_INCREMENTALES:
         if f not in errores:
             ultimas[f] = iso(inicio)  # una fuente con error se reintenta desde su última marca
-    escribir_json(SYNC, {"ultima": ultimas, "fin": iso(ahora()), "usuario": yo, "errores": errores})
+    sync = {"ultima": ultimas, "fin": iso(ahora()), "usuario": yo, "errores": errores}
+    escribir_json(SYNC, sync)
+    if publicar.activa():
+        log("Publicando la página web…")
+        try:
+            publicar.publicar()
+            log("  ✓ página actualizada")
+        except publicar.ErrorPublicar as e:
+            errores["Página web"] = str(e)
+            log(f"  ✗ {e}")
+            escribir_json(SYNC, sync)
     log("Listo." if not errores else f"Terminado con {len(errores)} error(es).")
 
 

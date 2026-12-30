@@ -43,7 +43,8 @@ def _ultima_actividad(t: dict) -> str:
     return max((r.get("fecha") or "" for r in t.get("origen", []) + t.get("evidencia", [])), default="")
 
 
-def estado_ui(registrar_visita: bool) -> dict:
+def estado_ui(registrar_visita: bool, publica: bool = False) -> dict:
+    """Con `publica`, lo que se cuenta y lista excluye las tareas marcadas como privadas."""
     cfg = cargar_config()
     manual = leer_json(MANUAL, {})
     sync = leer_json(SYNC, {})
@@ -51,9 +52,13 @@ def estado_ui(registrar_visita: bool) -> dict:
     hoy = date.today()
     anterior = _rotar_visita() if registrar_visita else leer_json(VISITA, {}).get("anterior")
 
-    tareas = []
+    tareas, privadas = [], []
     for t in leer_json(TAREAS, {}).values():
         e = efectiva(t, manual)
+        if e["privada"]:
+            privadas.append(e["privada"])
+            if publica:
+                continue
         e["estado_ia"] = t["estado"]
         e["condicion"], e["dias"] = condicion(e, hoy)
         e["fecha_manual"] = manual.get(t["id"], {}).get("fecha")
@@ -115,5 +120,7 @@ def estado_ui(registrar_visita: bool) -> dict:
         "proyectos": proyectos,
         "plan": RESUMEN.read_text(encoding="utf-8") if RESUMEN.exists() else "",
         "relato": leer_json(RELATO, None),
+        "privadas": len(privadas),
+        "privada_desde": max(privadas, default=""),
         "sync": {"fin": sync.get("fin"), "errores": sync.get("errores", {})},
     }

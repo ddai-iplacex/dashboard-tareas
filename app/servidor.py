@@ -22,6 +22,7 @@ from estado import ABIERTOS, ESTADOS, cambiar_paso, efectiva
 import acceso
 import exportar
 import outlook_local
+import publicar
 import teams_web
 import tern
 import vista
@@ -43,7 +44,9 @@ _bloqueo_manual = threading.Lock()
 def _guardar_manual(tid: str, cambios: dict) -> None:
     with _bloqueo_manual:
         m = leer_json(MANUAL, {})
-        e = {**m.get(tid, {}), **cambios, "fecha": iso(ahora())}
+        e = {**m.get(tid, {}), **cambios}
+        if cambios.keys() - {"privada"}:  # marcarla privada no es un cambio de la tarea
+            e["fecha"] = iso(ahora())
         m[tid] = {k: v for k, v in e.items() if v not in (None, "")}
         escribir_json(MANUAL, m)
 
@@ -156,6 +159,8 @@ class Manejador(BaseHTTPRequestHandler):
             return self._json(datos)
         if ruta == "/api/actualizacion":
             return self._json(_actualizacion())
+        if ruta == "/api/publicacion":
+            return self._json(publicar.resumen())
         self._error(404, "No encontrado")
 
     def do_POST(self) -> None:
@@ -196,6 +201,8 @@ class Manejador(BaseHTTPRequestHandler):
                 if v and not FECHA.match(str(v)):
                     return self._error(400, "Fecha inválida")
                 cambios["posponer_hasta"] = v or None
+            if "privada" in cuerpo:
+                cambios["privada"] = iso(ahora()) if cuerpo["privada"] else None
             _guardar_manual(tid, cambios)
             return self._json({"ok": True})
 
@@ -209,6 +216,17 @@ class Manejador(BaseHTTPRequestHandler):
                 return self._json(_guardar_paso(m.group(1), m.group(2), orden))
             except KeyError:
                 return self._error(404, "Paso no encontrado")
+
+        if ruta == "/api/publicacion":
+            accion = {"publicar": publicar.publicar, "nueva_clave": lambda: publicar.publicar(nueva_clave=True),
+                      "retirar": publicar.retirar}.get(cuerpo.get("accion"))
+            if not accion:
+                return self._error(400, "Acción inválida")
+            try:
+                accion()
+            except publicar.ErrorPublicar as e:
+                return self._error(409, str(e))
+            return self._json(publicar.resumen())
 
         if m := re.fullmatch(r"/api/exportar/([\w-]+)", ruta):
             exp = _exportar(m.group(1))
